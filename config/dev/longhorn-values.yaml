@@ -1,0 +1,16 @@
+# Longhorn Helm values for the DEV cluster.
+# Chart version is pinned in versions.env.
+# Storage uses the node filesystem at /var/lib/longhorn.
+# Default disk creation is label-gated so nodes are not enrolled before review.
+
+persistence:
+  createStorageClass: true
+  defaultClass: true
+  defaultClassReplicaCount: 3
+  defaultFsType: ext4
+  reclaimPolicy: Delete
+  volumeBindingMode: Immediate
+
+defaultSettings:
+  defaultDataPath: /var/lib/longhorn/
+  createDefaultDiskLabeledNodes: true
