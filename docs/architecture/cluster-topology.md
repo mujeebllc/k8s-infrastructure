@@ -21,7 +21,7 @@ This document describes the DEV environment only. The PROD environment is out of
 | Container runtime | containerd 2.4.2 |
 | Container runtime interface | CRI |
 | Node network | `10.11.119.0/24` |
-| Cluster status | Control plane initialized; CNI installation pending; workers not yet joined |
+| Cluster status | Initial control-plane configuration found to have a Pod CIDR overlap; reset and corrected initialization pending; workers not joined |
 
 The cluster currently consists of three VMs on the same node subnet.
 
@@ -74,11 +74,11 @@ The selected cluster network values are:
 |---|---|---|
 | API server advertise address | `10.11.119.2` | Control-plane node address |
 | API server port | `6443` | Kubernetes API |
-| Pod CIDR | `192.168.0.0/16` | Pod networking, to be configured through Calico |
+| Pod CIDR | `172.20.0.0/16` | Revised Pod network; requires control-plane reset and reinitialization before Calico |
 | Service CIDR | `10.96.0.0/12` | ClusterIP service virtual addresses |
 | MetalLB address pool | Not selected | To be chosen before MetalLB installation |
 
-The Pod CIDR and Service CIDR are separate from the existing node subnet (`10.11.119.0/24`). Confirm that the Pod CIDR does not overlap with any LAN, VPN, routed, or infrastructure network that must communicate with the cluster. The API endpoint is the control-plane node itself; this single-control-plane design does not currently use a highly available virtual endpoint.
+The original Pod CIDR `192.168.0.0/16` overlapped the Windows Wi-Fi subnet `192.168.254.0/23` and must not be retained. The revised Pod CIDR is `172.20.0.0/16`. The user-reported Proxmox networks are `10.1.14.0/24` and `10.11.119.0/24`; neither overlaps the revised Pod CIDR. The revised Pod CIDR also does not overlap the reported Windows Wi-Fi subnet or Service CIDR. This review is limited to networks disclosed so far; any additional VPN or routed networks must also be checked. The API endpoint is the control-plane node itself; this single-control-plane design does not currently use a highly available virtual endpoint.
 
 ## 5. Node software baseline
 
@@ -142,14 +142,14 @@ This is a single-control-plane topology. It does not provide control-plane high 
 | Node prerequisite bootstrap on worker 1 | Completed |
 | Node prerequisite bootstrap on worker 2 | Completed |
 | Post-reboot validation of all three nodes | Completed |
-| `kubeadm init` on control plane | Completed on 2026-12-09 |
-| kubectl administrator configuration | Completed and API access verified |
-| Calico installation and Pod network validation | Pending |
+| Initial `kubeadm init` on control plane | Completed on 2026-12-09 using `192.168.0.0/16`; must be replaced due to overlap |
+| Initial kubectl administrator configuration | Completed and API access verified; will be recreated after corrected initialization |
+| Reset and reinitialize control plane with `172.20.0.0/16` | Pending |\n| Calico installation and Pod network validation | Pending |
 | Worker 1 and worker 2 join | Pending; wait for Calico validation |
 | Three-node Kubernetes readiness validation | Pending execution |
 | MetalLB, Longhorn and Gateway API components | Not started |
 
-**Current observed state (2026-12-09):** kubeadm initialization succeeded and kubectl can reach the API at `https://10.11.119.2:6443`. The control-plane node is `NotReady`; etcd, kube-apiserver, kube-controller-manager, kube-scheduler, and kube-proxy are Running. Both CoreDNS pods are Pending because Calico has not yet been installed. This is the expected pre-CNI state. The two workers have not joined. Successful node bootstrap validation confirms prerequisites only; it does not by itself mean a node is Ready.
+**Observed initial state (2026-12-09):** kubeadm initialized the control plane with Pod CIDR `192.168.0.0/16`; kubectl reached `https://10.11.119.2:6443`. The node was `NotReady`; etcd, kube-apiserver, kube-controller-manager, kube-scheduler, and kube-proxy were Running; both CoreDNS pods were Pending. Network review then identified overlap with the Windows Wi-Fi subnet `192.168.254.0/23`. The initial configuration is not to be used. A controlled reset and reinitialization with `172.20.0.0/16` are pending. The two workers have not joined.
 
 ## 9. Build sequence
 
