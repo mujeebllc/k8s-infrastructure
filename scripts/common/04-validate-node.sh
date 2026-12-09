@@ -1,4 +1,3 @@
-
 #!/usr/bin/env bash
 
 set -Eeuo pipefail
@@ -21,58 +20,66 @@ log "Operating system"
 grep -E '^(PRETTY_NAME|VERSION_ID)=' /etc/os-release
 
 echo
-log "Node identity"
+log "Node identity and network"
 hostnamectl --static
-
-echo
-log "Network configuration"
 ip -brief address
 ip route
 
 echo
-log "Swap status"
-
+log "Swap"
 if [[ -n "$(swapon --noheadings)" ]]; then
     swapon --show
     fail "Swap is enabled."
-else
-    log "Swap is disabled."
 fi
+log "Swap is disabled."
 
 echo
 log "Kernel modules"
-
-modprobe overlay
-modprobe br_netfilter
-
-lsmod | grep -E '^(overlay|br_netfilter)' || true
+for module in overlay br_netfilter; do
+    if ! lsmod | awk -v module="$module" '$1 == module { found=1 } END { exit !found }'; then
+        fail "Required kernel module is not loaded: $module"
+    fi
+done
+log "overlay and br_netfilter are loaded."
 
 echo
 log "Kernel networking parameters"
+check_sysctl() {
+    local key="$1"
+    local expected="$2"
+    local actual
+    actual="$(sysctl -n "$key")"
+    log "$key = $actual"
+    [[ "$actual" == "$expected" ]] || fail "$key must be $expected (currently $actual)."
+}
 
-sysctl net.bridge.bridge-nf-call-iptables
-sysctl net.bridge.bridge-nf-call-ip6tables
-sysctl net.ipv4.ip_forward
+check_sysctl net.bridge.bridge-nf-call-iptables 1
+check_sysctl net.bridge.bridge-nf-call-ip6tables 1
+check_sysctl net.ipv4.ip_forward 1
 
 echo
-log "Containerd service"
-
-systemctl is-active containerd ||
-    fail "Containerd is not active."
-
-echo
-log "Containerd CRI socket"
+log "Containerd service and CRI"
+systemctl is-active --quiet containerd ||
+    fail "containerd is not active."
 
 if [[ ! -S /run/containerd/containerd.sock ]]; then
     fail "Containerd socket not found."
 fi
 
-echo
-log "Kubernetes binaries"
+if ! ctr plugins ls | awk '$2 ~ /cri/ && $NF == "ok" { found=1 } END { exit !found }'; then
+    ctr plugins ls || true
+    fail "Containerd CRI plugin is not healthy."
+fi
 
+if ! containerd config dump 2>/dev/null | grep -qE 'SystemdCgroup[[:space:]]*=[[:space:]]*true'; then
+    fail "Effective containerd configuration does not use SystemdCgroup=true."
+fi
+log "containerd and CRI checks passed."
+
+echo
+log "Kubernetes binaries and package versions"
 for cmd in kubelet kubeadm kubectl; do
-    command -v "$cmd" >/dev/null 2>&1 ||
-        fail "$cmd is not installed."
+    command -v "$cmd" >/dev/null 2>&1 || fail "$cmd is not installed."
 done
 
 kubelet --version
@@ -81,11 +88,13 @@ kubectl version --client
 
 echo
 log "Kubernetes package holds"
-
-apt-mark showhold |
-    grep -E '^(kubelet|kubeadm|kubectl)$' || true
+for package in kubelet kubeadm kubectl; do
+    if ! apt-mark showhold | grep -Fxq "$package"; then
+        fail "$package is not held. Prevent unintended package upgrades."
+    fi
+done
+apt-mark showhold | grep -E '^(kubelet|kubeadm|kubectl)$'
 
 echo
-log "Node validation completed successfully."
-
-log "This validates node preparation only, not Kubernetes cluster health."
+log "Node bootstrap validation completed successfully."
+log "This validates node prerequisites only, not cluster health."
