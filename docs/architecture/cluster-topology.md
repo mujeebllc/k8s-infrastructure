@@ -1,0 +1,170 @@
+# DEV Kubernetes Cluster Topology
+
+## 1. Purpose
+
+This document records the planned and currently prepared topology of the DEV Kubernetes cluster. It is the architecture reference for the cluster build documented in this repository.
+
+The DEV cluster is being built with **kubeadm** on Ubuntu virtual machines. Node hostnames and static IP addresses were configured before running the repository's bootstrap scripts. The bootstrap process preserves those existing settings.
+
+This document describes the DEV environment only. The PROD environment is out of scope for this build stage and will be documented separately when it is prepared.
+
+## 2. Cluster overview
+
+| Property | Value |
+|---|---|
+| Cluster name | `dev` |
+| Kubernetes distribution | kubeadm |
+| Control-plane topology | Single control-plane node |
+| Worker topology | Two worker nodes |
+| Operating system | Ubuntu 22.04.5 LTS |
+| Kubernetes version installed | v1.37.4 |
+| Container runtime | containerd 2.4.2 |
+| Container runtime interface | CRI |
+| Node network | `10.11.119.0/24` |
+| Cluster status | Nodes bootstrapped; cluster not initialized |
+
+The cluster currently consists of three VMs on the same node subnet.
+
+## 3. Node inventory and roles
+
+| Node | Hostname | Static IP address | Role |
+|---|---|---|---|
+| DEV control plane | `k8s-dev-master` | `10.11.119.2/24` | Control plane |
+| DEV worker 1 | `k8s-dev-w1` | `10.11.119.3/24` | Worker |
+| DEV worker 2 | `k8s-dev-w2` | `10.11.119.4/24` | Worker |
+
+### Control-plane node
+
+**Hostname:** `k8s-dev-master`  
+**Address:** `10.11.119.2/24`
+
+The control-plane node will host the Kubernetes control-plane components created by `kubeadm init`, including:
+
+- kube-apiserver
+- kube-controller-manager
+- kube-scheduler
+- etcd (the kubeadm-managed local control-plane datastore)
+
+The node is currently prepared with the required Kubernetes packages and container runtime. The control plane has **not** yet been initialized.
+
+### Worker nodes
+
+**Worker 1:** `k8s-dev-w1`, `10.11.119.3/24`  
+**Worker 2:** `k8s-dev-w2`, `10.11.119.4/24`
+
+The worker nodes will run application workloads and supporting cluster workloads after they join the cluster. They have not yet joined a Kubernetes cluster.
+
+## 4. Network layout
+
+All three nodes are configured on the following subnet:
+
+| Network property | Current value |
+|---|---|
+| Node subnet | `10.11.119.0/24` |
+| Default gateway | `10.11.119.1` |
+| Control-plane node | `10.11.119.2` |
+| Worker 1 | `10.11.119.3` |
+| Worker 2 | `10.11.119.4` |
+
+The node subnet is the existing VM network. It is distinct from the Kubernetes Pod network and Service network.
+
+The following cluster network values have **not yet been selected or configured**:
+
+- Control-plane endpoint / API server endpoint
+- Pod CIDR
+- Service CIDR
+- MetalLB address pool
+
+These values must be decided and recorded before the relevant cluster and networking components are configured. Do not assume that the Pod CIDR, Service CIDR, or MetalLB pool is the same as the node subnet.
+
+## 5. Node software baseline
+
+The bootstrap and validation process has completed on all three DEV nodes.
+
+| Component | Installed / configured state |
+|---|---|
+| Operating system | Ubuntu 22.04.5 LTS |
+| containerd | 2.4.2 |
+| kubeadm | v1.37.4 |
+| kubelet | v1.37.4 |
+| kubectl | v1.37.4 |
+| Swap | Disabled |
+| Kernel modules | `overlay`, `br_netfilter` loaded |
+| IPv4 forwarding | Enabled |
+| Bridge netfilter | Required IPv4 and IPv6 parameters enabled |
+| Container runtime CRI | Validated operational |
+| Kubernetes package holds | Applied to kubeadm, kubelet and kubectl |
+
+The configured Kubernetes package repository uses the Kubernetes 1.37 minor-version channel, as recorded in `versions.env`.
+
+## 6. Planned cluster components
+
+The following components are part of the intended DEV cluster build. They are **planned**, not yet installed or validated as part of a running cluster.
+
+| Component | Intended responsibility | Status |
+|---|---|---|
+| Calico | Kubernetes Pod networking and network policy | Pending |
+| MetalLB | LoadBalancer IP allocation for bare-metal/on-premises services | Pending |
+| Longhorn | Distributed persistent block storage | Pending |
+| Gateway API | Kubernetes north-south traffic routing API | Pending |
+| Envoy Gateway | Gateway API implementation and data plane | Pending |
+
+Additional platform services may be documented in their own component documents when their design and installation stages begin.
+
+## 7. Topology diagram
+
+```text
+                  DEV Kubernetes Cluster
+                  Node network: 10.11.119.0/24
+
+                         Control Plane
+                       k8s-dev-master
+                         10.11.119.2
+                              |
+                 +------------+------------+
+                 |                         |
+             Worker 1                  Worker 2
+           k8s-dev-w1                k8s-dev-w2
+           10.11.119.3               10.11.119.4
+```
+
+This is a single-control-plane topology. It does not provide control-plane high availability. If the control-plane VM is unavailable, the Kubernetes API and control-plane management functions will be unavailable until it is restored. Existing workloads on workers may continue running, depending on the failure and workload state.
+
+## 8. Current implementation status
+
+| Stage | Status |
+|---|---|
+| VM hostnames and static IP configuration | Completed |
+| Node prerequisite bootstrap on control plane | Completed |
+| Node prerequisite bootstrap on worker 1 | Completed |
+| Node prerequisite bootstrap on worker 2 | Completed |
+| Post-reboot validation of all three nodes | Completed |
+| `kubeadm init` on control plane | Not started |
+| Worker join | Not started |
+| CNI installation and cluster networking validation | Not started |
+| MetalLB, Longhorn and Gateway API components | Not started |
+
+**Important:** Successful node bootstrap validation confirms that the node prerequisites are prepared. It does not mean that a Kubernetes cluster exists or that the nodes are Ready in Kubernetes.
+
+## 9. Build sequence
+
+The DEV cluster will be implemented in this order:
+
+1. Finalize the cluster networking values and control-plane endpoint.
+2. Initialize the control plane with `kubeadm init`.
+3. Configure `kubectl` access for cluster administration.
+4. Install Calico and validate Pod networking.
+5. Join `k8s-dev-w1` and `k8s-dev-w2` to the cluster.
+6. Validate node readiness and cluster DNS/networking.
+7. Install and validate MetalLB.
+8. Install and validate Longhorn.
+9. Configure Gateway API and deploy Envoy Gateway.
+10. Record the actual configuration, validation output, and any deviations from this topology.
+
+Each implementation stage should have its own setup document under `docs/setup/` or `docs/components/`.
+
+## 10. Documentation maintenance
+
+Update this document when an architectural decision changes, such as node roles, IP addresses, network CIDRs, control-plane endpoint, or component selection.
+
+Record implementation commands and detailed troubleshooting in the relevant setup or component document rather than turning this topology document into a command log.
