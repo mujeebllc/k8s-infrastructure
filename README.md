@@ -1,4 +1,3 @@
-
 # Kubernetes Infrastructure
 
 Infrastructure automation for two kubeadm-based Kubernetes clusters:
@@ -37,6 +36,8 @@ k8s-infrastructure/
 
 ## Node Bootstrap
 
+Run the appropriate command on each VM after confirming its hostname, static IP, DNS and network configuration.
+
 DEV:
 
 ```bash
@@ -59,14 +60,30 @@ sudo bash scripts/common/04-validate-node.sh
 
 The current scripts:
 
-1. Detect supported Ubuntu versions.
-2. Validate node prerequisites.
-3. Disable swap.
-4. Configure kernel modules and networking.
-5. Install containerd.
-6. Configure the systemd cgroup driver.
+1. Detect supported Ubuntu versions and CPU architecture.
+2. Check required commands and package-repository DNS resolution.
+3. Disable swap and persist that setting in `/etc/fstab`.
+4. Configure required kernel modules and networking parameters.
+5. Install containerd and configure the systemd cgroup driver.
+6. Verify that the containerd CRI plugin is healthy.
 7. Install kubelet, kubeadm and kubectl.
-8. Validate the node.
+8. Hold Kubernetes packages and validate node prerequisites.
+
+The containerd installer backs up an existing `/etc/containerd/config.toml` before changing its cgroup setting. Review existing custom containerd configuration before running the bootstrap.
+
+## Version Management
+
+- `KUBERNETES_MINOR_VERSION` selects the Kubernetes apt repository.
+- `KUBERNETES_PACKAGE_VERSION` optionally pins the exact Debian package version for kubelet, kubeadm and kubectl. Leave it empty to install the latest available patch in that minor repository.
+- `CONTAINERD_PACKAGE_VERSION` optionally pins the exact `containerd.io` package version.
+- For repeatable DEV and PROD installations, determine the available package versions and set the same pins before bootstrapping either cluster.
+
+To inspect available package versions after configuring the repositories:
+
+```bash
+apt-cache madison kubelet kubeadm kubectl
+apt-cache madison containerd.io
+```
 
 ## Not Yet Implemented
 
@@ -88,7 +105,6 @@ These will be implemented as separate infrastructure stages.
 ## Important Notes
 
 - Existing hostnames and static IP addresses are preserved.
-- Review configuration before running scripts.
-- Kubernetes package versions are held after installation.
-- The Kubernetes minor repository does not guarantee identical patch versions across installation dates.
-- Production deployment requires explicit version pinning and testing.
+- Review configuration and existing runtime settings before running scripts.
+- Bootstrap scripts require root privileges and internet access to the configured package repositories.
+- Node validation checks prerequisites only. It does not prove that a Kubernetes cluster is healthy.
