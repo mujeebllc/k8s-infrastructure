@@ -89,7 +89,10 @@ Wait until Longhorn manager, CSI, UI, and related components are healthy. Confir
 
 After the nodes and disks are healthy, create a small test claim:
 
-```yaml
+Create the manifest:
+
+```bash
+cat <<'EOF' > /tmp/longhorn-test-pvc.yaml
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
@@ -101,6 +104,7 @@ spec:
   resources:
     requests:
       storage: 1Gi
+EOF
 ```
 
 Apply and verify:
