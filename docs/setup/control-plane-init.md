@@ -18,12 +18,12 @@ It applies only to the DEV cluster:
 |---|---|
 | API server advertise address | `10.11.119.2` |
 | API server port | `6443` |
-| Pod CIDR | `192.168.0.0/16` |
+| Pod CIDR | `172.20.0.0/16` |
 | Service CIDR | `10.96.0.0/12` |
 | Kubernetes version | `v1.37.4` |
 | CRI socket | `unix:///run/containerd/containerd.sock` |
 
-The Pod CIDR is separate from the node subnet (`10.11.119.0/24`) and the Service CIDR. Before proceeding, verify that `192.168.0.0/16` does not overlap with any routed, VPN, LAN, or other infrastructure network that must communicate with this cluster.
+The initially selected Pod CIDR (`192.168.0.0/16`) was found to overlap the Windows Wi-Fi network (`192.168.254.0/23`). It must not be used. The revised Pod CIDR is `172.20.0.0/16`. Based on the networks reported so far, this does not overlap the Windows Wi-Fi network (`192.168.254.0/23`), the Proxmox networks (`10.1.14.0/24` and `10.11.119.0/24`), or the Kubernetes Service CIDR (`10.96.0.0/12`). This check covers only the networks disclosed so far; verify any additional VPN, routed, or remote networks before proceeding.
 
 This is a single-control-plane cluster. The API endpoint is the control-plane node address, not a highly available virtual IP or load balancer.
 
@@ -47,7 +47,7 @@ On `k8s-dev-master`, run:
 ```bash
 sudo kubeadm init \
   --apiserver-advertise-address=10.11.119.2 \
-  --pod-network-cidr=192.168.0.0/16 \
+  --pod-network-cidr=172.20.0.0/16 \
   --service-cidr=10.96.0.0/12 \
   --kubernetes-version=v1.37.4 \
   --cri-socket=unix:///run/containerd/containerd.sock
@@ -90,7 +90,7 @@ The node OS is Ubuntu 22.04.5 with kernel 5.15, which meets the documented Linux
 
 ### Pre-installation network check
 
-Before applying Calico, confirm that `192.168.0.0/16` is not used by the LAN, VPN, routed networks, or any network that needs to communicate with this cluster. If it overlaps, stop and redesign the Pod CIDR before proceeding. Do not attempt to fix an overlap by changing only the Calico pool after kubeadm has already been initialized.
+Before applying Calico, confirm that `172.20.0.0/16` is not used by any additional LAN, VPN, or routed network. The original kubeadm initialization used `192.168.0.0/16`, which overlaps the Windows Wi-Fi subnet `192.168.254.0/23`. The initial cluster must therefore be reset and initialized again with `172.20.0.0/16`. Changing only the Calico IP pool is not sufficient because kubeadm was initialized with the old Pod CIDR.
 
 ### Installation procedure
 
@@ -115,7 +115,7 @@ curl -LO https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifest
 grep -n -A5 -B3 'cidr:' custom-resources.yaml
 ```
 
-Check the default IPv4 pool CIDR in the file. It must be `192.168.0.0/16` to match the Pod CIDR passed to kubeadm. If it differs, edit the file and set the pool CIDR to `192.168.0.0/16` before applying it.
+Check the default IPv4 pool CIDR in the file. It must be `172.20.0.0/16` to match the Pod CIDR passed to kubeadm. If it differs, edit the file and set the pool CIDR to `172.20.0.0/16` before applying it.
 
 4. Apply the custom resources:
 
@@ -187,14 +187,14 @@ Expected node inventory after successful joining:
 
 All three nodes should eventually report `Ready`. CoreDNS pods should become Running after the Pod network is operational. Investigate any node that remains NotReady before proceeding to MetalLB, Longhorn, or Gateway API.
 
-## 10. Observed control-plane initialization (2026-12-09)
+## 10. Initial control-plane attempt and Pod CIDR correction (2026-12-09)
 
-The first DEV control-plane initialization completed successfully on `k8s-dev-master`.
+The first DEV control-plane initialization completed successfully on `k8s-dev-master`, but it used the original Pod CIDR `192.168.0.0/16`. Subsequent network review identified that this range contains the Windows Wi-Fi subnet `192.168.254.0/23`. This initial cluster configuration is therefore temporary and must be reset before Calico installation or worker joins. The replacement initialization must use `172.20.0.0/16`.
 
 The command used was the one in Section 4, with:
 
 - Advertise address: `10.11.119.2`
-- Pod CIDR: `192.168.0.0/16`
+- Pod CIDR: `172.20.0.0/16`
 - Service CIDR: `10.96.0.0/12`
 - Kubernetes version: `v1.37.4`
 - CRI socket: `unix:///run/containerd/containerd.sock`
@@ -222,7 +222,7 @@ Observed state immediately after initialization:
 
 This is the expected pre-CNI state: the control-plane static pods are running, but the node is NotReady and CoreDNS cannot be scheduled with working Pod networking until a CNI plugin is installed. The output from `kubectl cluster-info` confirms the API endpoint; its DNS proxy URL does not mean the CoreDNS pods are Ready.
 
-Next action: install and validate Calico using the selected Pod CIDR. Do not join worker nodes until the Pod network is operational.
+Next action: perform a controlled `kubeadm reset` on the control-plane node, clean up the local kubeconfig and residual CNI state as appropriate, then initialize again with `--pod-network-cidr=172.20.0.0/16`. Do not install Calico or join workers until the corrected initialization is verified. Record the reset and second initialization results after they actually occur.
 
 ## 11. Security and operational notes
 
@@ -234,13 +234,13 @@ Next action: install and validate Calico using the selected Pod CIDR. Do not joi
 
 ## 10. Implementation record
 
-Update this document and the architecture topology after each stage is actually completed. Record the installed Calico release and observed validation results. Until the commands have been run and verified, the stages below remain pending.
+Update this document and the architecture topology after each stage is actually completed. Record the reset, corrected initialization, installed Calico release, and observed validation results. Never record bootstrap tokens, join hashes, or kubeconfig contents.
 
 | Stage | Status |
 |---|---|
-| kubeadm init | Completed on `k8s-dev-master` using the documented address, Pod CIDR, Service CIDR, Kubernetes version, and containerd socket |
+| Initial kubeadm init | Completed using the original Pod CIDR `192.168.0.0/16`; configuration is being replaced because it overlaps the Windows Wi-Fi subnet |
 | kubectl administrator configuration | Completed for the `inara` user; API access verified |
-| Calico installation and Pod network validation | Pending; required before workers are joined |
+| Reset and reinitialize with Pod CIDR `172.20.0.0/16` | Pending; do this before Calico installation |\n| Calico installation and Pod network validation | Pending; required before workers are joined |
 | Worker 1 join | Pending execution |
 | Worker 2 join | Pending execution |
 | Three-node Ready validation | Pending execution |
