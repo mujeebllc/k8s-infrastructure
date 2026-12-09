@@ -233,7 +233,33 @@ Update this document and the architecture topology after each stage is actually 
 | kubeadm reset and local cleanup | Completed on 2026-12-09; old kubeconfig removed and no active CNI configuration remained |
 | Corrected kubeadm init | Completed on 2026-12-09 with Pod CIDR `172.20.0.0/16` |
 | kubectl administrator configuration | Recreated for the `inara` user; API access verified |
-| Calico installation and Pod network validation | Pending; required before workers are joined |
+| Calico installation and Pod network validation | Completed on 2026-12-09; control plane Ready and all Tigera components available |
 | Worker 1 join | Pending execution |
 | Worker 2 join | Pending execution |
 | Three-node Ready validation | Pending execution |
+
+
+## 13. Calico installation result (2026-12-09)
+
+Calico Open Source v3.33.1 was installed using the Tigera Operator and the custom resources configured with IPv4 pool CIDR `172.20.0.0/16`.
+
+During initial reconciliation, the Calico webhook pods and other Calico workloads were Pending while the control-plane node was the only registered node. The webhook Service initially had no endpoints. The workloads subsequently scheduled and became Ready without manually changing the control-plane taint.
+
+Final validation on `k8s-dev-master`:
+
+```text
+NAME             STATUS   ROLES           VERSION
+k8s-dev-master   Ready    control-plane   v1.37.4
+
+TigeraStatus:
+apiserver   AVAILABLE=True   PROGRESSING=False   DEGRADED=False
+calico      AVAILABLE=True   PROGRESSING=False   DEGRADED=False
+goldmane    AVAILABLE=True   PROGRESSING=False   DEGRADED=False
+ippools     AVAILABLE=True   PROGRESSING=False   DEGRADED=False
+tiers       AVAILABLE=True   PROGRESSING=False   DEGRADED=False
+whisker     AVAILABLE=True   PROGRESSING=False   DEGRADED=False
+```
+
+All observed pods in `calico-system` were Running and Ready. The `calico-webhooks` Service had two endpoints on port 6443. The control-plane node reported `Ready`.
+
+**Current state:** control-plane initialization and Calico installation are complete. Worker 1 and Worker 2 have not joined. Proceed with the worker join procedure in Section 7; do not record worker joining as complete until each node is verified.
