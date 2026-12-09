@@ -21,7 +21,7 @@ This document describes the DEV environment only. The PROD environment is out of
 | Container runtime | containerd 2.4.2 |
 | Container runtime interface | CRI |
 | Node network | `10.11.119.0/24` |
-| Cluster status | Node prerequisites validated; control-plane initialization pending |
+| Cluster status | Control plane initialized; CNI installation pending; workers not yet joined |
 
 The cluster currently consists of three VMs on the same node subnet.
 
@@ -52,7 +52,7 @@ The node is currently prepared with the required Kubernetes packages and contain
 **Worker 1:** `k8s-dev-w1`, `10.11.119.3/24`  
 **Worker 2:** `k8s-dev-w2`, `10.11.119.4/24`
 
-The worker nodes will run application workloads and supporting cluster workloads after they join the cluster. They have not yet joined a Kubernetes cluster.
+The worker nodes will run application workloads and supporting cluster workloads after they join the cluster. Neither worker has joined yet.
 
 ## 4. Network layout
 
@@ -106,7 +106,7 @@ The following components are part of the intended DEV cluster build. They are **
 
 | Component | Intended responsibility | Status |
 |---|---|---|
-| Calico | Kubernetes Pod networking and network policy | Pending |
+| Calico | Kubernetes Pod networking and network policy | Pending installation |
 | MetalLB | LoadBalancer IP allocation for bare-metal/on-premises services | Pending |
 | Longhorn | Distributed persistent block storage | Pending |
 | Gateway API | Kubernetes north-south traffic routing API | Pending |
@@ -142,14 +142,14 @@ This is a single-control-plane topology. It does not provide control-plane high 
 | Node prerequisite bootstrap on worker 1 | Completed |
 | Node prerequisite bootstrap on worker 2 | Completed |
 | Post-reboot validation of all three nodes | Completed |
-| `kubeadm init` on control plane | Pending execution |
-| kubectl administrator configuration | Pending execution |
-| Calico installation and Pod network validation | Pending execution |
-| Worker join | Pending execution |
+| `kubeadm init` on control plane | Completed on 2026-12-09 |
+| kubectl administrator configuration | Completed and API access verified |
+| Calico installation and Pod network validation | Pending |
+| Worker 1 and worker 2 join | Pending; wait for Calico validation |
 | Three-node Kubernetes readiness validation | Pending execution |
 | MetalLB, Longhorn and Gateway API components | Not started |
 
-**Important:** Successful node bootstrap validation confirms that the node prerequisites are prepared. It does not mean that a Kubernetes cluster exists or that the nodes are Ready in Kubernetes.
+**Current observed state (2026-12-09):** kubeadm initialization succeeded and kubectl can reach the API at `https://10.11.119.2:6443`. The control-plane node is `NotReady`; etcd, kube-apiserver, kube-controller-manager, kube-scheduler, and kube-proxy are Running. Both CoreDNS pods are Pending because Calico has not yet been installed. This is the expected pre-CNI state. The two workers have not joined. Successful node bootstrap validation confirms prerequisites only; it does not by itself mean a node is Ready.
 
 ## 9. Build sequence
 
