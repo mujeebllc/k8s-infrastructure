@@ -234,9 +234,9 @@ Update this document and the architecture topology after each stage is actually 
 | Corrected kubeadm init | Completed on 2026-12-09 with Pod CIDR `172.20.0.0/16` |
 | kubectl administrator configuration | Recreated for the `inara` user; API access verified |
 | Calico installation and Pod network validation | Completed on 2026-12-09; control plane Ready and all Tigera components available |
-| Worker 1 join | Pending execution |
-| Worker 2 join | Pending execution |
-| Three-node Ready validation | Pending execution |
+| Worker 1 join | Completed on 2026-12-09; node Ready |
+| Worker 2 join | Completed on 2026-12-09; node Ready |
+| Three-node Ready validation | Completed on 2026-12-09; all three nodes Ready |
 
 
 ## 13. Calico installation result (2026-12-09)
@@ -262,4 +262,28 @@ whisker     AVAILABLE=True   PROGRESSING=False   DEGRADED=False
 
 All observed pods in `calico-system` were Running and Ready. The `calico-webhooks` Service had two endpoints on port 6443. The control-plane node reported `Ready`.
 
-**Current state:** control-plane initialization and Calico installation are complete. Worker 1 and Worker 2 have not joined. Proceed with the worker join procedure in Section 7; do not record worker joining as complete until each node is verified.
+**State at the time of this Calico validation:** control-plane initialization and Calico installation were complete. The workers were subsequently joined successfully, as recorded below.
+
+
+## 14. Worker join and three-node validation (2026-12-09)
+
+Both worker nodes joined the DEV cluster using the `kubeadm join` command generated on the control plane. The first attempt on each worker was rejected by the preflight check because the command was run without root privileges. Re-running the generated command with `sudo` succeeded on both workers. No bootstrap token or CA hash is recorded in this document.
+
+Validation was performed on `k8s-dev-master`:
+
+```text
+NAME             STATUS   ROLES           VERSION   INTERNAL-IP
+k8s-dev-master   Ready    control-plane   v1.37.4   10.11.119.2
+k8s-dev-w1       Ready    <none>          v1.37.4   10.11.119.3
+k8s-dev-w2       Ready    <none>          v1.37.4   10.11.119.4
+```
+
+The Calico node agents were verified Running and Ready on all three nodes:
+
+- `k8s-dev-master`: `calico-node-tkcf7`, 1/1 Running
+- `k8s-dev-w1`: `calico-node-948cs`, 1/1 Running
+- `k8s-dev-w2`: `calico-node-s22bn`, 1/1 Running
+
+The CSI node driver pods were also Running and Ready on all three nodes. The cluster currently has three registered and Ready nodes. The worker nodes display `<none>` in the ROLES column; this is the default display when no `node-role.kubernetes.io/worker` label has been assigned and does not indicate a join failure.
+
+**Milestone completed:** kubeadm control-plane initialization, Calico v3.33.1 installation, both worker joins, and three-node Ready validation.
