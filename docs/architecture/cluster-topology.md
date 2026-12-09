@@ -21,7 +21,7 @@ This document describes the DEV environment only. The PROD environment is out of
 | Container runtime | containerd 2.4.2 |
 | Container runtime interface | CRI |
 | Node network | `10.11.119.0/24` |
-| Cluster status | Initial control-plane configuration found to have a Pod CIDR overlap; reset and corrected initialization pending; workers not joined |
+| Cluster status | Control plane initialized with corrected Pod CIDR `172.20.0.0/16`; Calico not yet installed; workers not joined |
 
 The cluster currently consists of three VMs on the same node subnet.
 
@@ -74,7 +74,7 @@ The selected cluster network values are:
 |---|---|---|
 | API server advertise address | `10.11.119.2` | Control-plane node address |
 | API server port | `6443` | Kubernetes API |
-| Pod CIDR | `172.20.0.0/16` | Revised Pod network; requires control-plane reset and reinitialization before Calico |
+| Pod CIDR | `172.20.0.0/16` | Pod network selected and used for the corrected kubeadm initialization |
 | Service CIDR | `10.96.0.0/12` | ClusterIP service virtual addresses |
 | MetalLB address pool | Not selected | To be chosen before MetalLB installation |
 
@@ -142,14 +142,15 @@ This is a single-control-plane topology. It does not provide control-plane high 
 | Node prerequisite bootstrap on worker 1 | Completed |
 | Node prerequisite bootstrap on worker 2 | Completed |
 | Post-reboot validation of all three nodes | Completed |
-| Initial `kubeadm init` on control plane | Completed on 2026-12-09 using `192.168.0.0/16`; must be replaced due to overlap |
-| Initial kubectl administrator configuration | Completed and API access verified; will be recreated after corrected initialization |
-| Reset and reinitialize control plane with `172.20.0.0/16` | Pending |\n| Calico installation and Pod network validation | Pending |
+| Initial `kubeadm init` on control plane | Completed on 2026-12-09 using `192.168.0.0/16`; reset due to overlap |
+| Reset and corrected control-plane initialization | Completed on 2026-12-09 using `172.20.0.0/16` |
+| kubectl administrator configuration | Recreated; API access verified |
+| Calico installation and Pod network validation | Pending; control plane currently NotReady before CNI |
 | Worker 1 and worker 2 join | Pending; wait for Calico validation |
 | Three-node Kubernetes readiness validation | Pending execution |
 | MetalLB, Longhorn and Gateway API components | Not started |
 
-**Observed initial state (2026-12-09):** kubeadm initialized the control plane with Pod CIDR `192.168.0.0/16`; kubectl reached `https://10.11.119.2:6443`. The node was `NotReady`; etcd, kube-apiserver, kube-controller-manager, kube-scheduler, and kube-proxy were Running; both CoreDNS pods were Pending. Network review then identified overlap with the Windows Wi-Fi subnet `192.168.254.0/23`. The initial configuration is not to be used. A controlled reset and reinitialization with `172.20.0.0/16` are pending. The two workers have not joined.
+**Observed implementation state (2026-12-09):** the first kubeadm initialization used `192.168.0.0/16` and was reset after identifying its overlap with the Windows Wi-Fi subnet `192.168.254.0/23`. The control plane was successfully reinitialized with Pod CIDR `172.20.0.0/16`. kubectl reaches `https://10.11.119.2:6443`. The node currently reports `NotReady`; etcd, kube-apiserver, kube-controller-manager, kube-scheduler, and kube-proxy are Running; both CoreDNS pods are Pending. This is the expected state before CNI installation. Calico has not yet been installed, and neither worker has joined.
 
 ## 9. Build sequence
 
