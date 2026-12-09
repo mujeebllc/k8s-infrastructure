@@ -82,9 +82,63 @@ At this point, the control-plane node may show `NotReady` because the Pod networ
 
 ## 6. Install the Pod network before joining workers
 
-Install the selected Calico release using its official installation procedure and a release compatible with the Kubernetes version in this cluster. Configure Calico's IP pool to use the selected Pod CIDR, `192.168.0.0/16`, if the chosen installation method does not automatically consume the kubeadm Pod CIDR.
+### Selected release and compatibility
 
-Do not install a default Calico pool that conflicts with the selected Pod CIDR. Record the exact Calico version, manifest or operator configuration, commands, and validation results in a dedicated component document.
+Use **Calico Open Source v3.33.1** with the Tigera Operator. The official Calico requirements currently list Kubernetes 1.37 as tested with Calico 3.33. The official installation flow for Kubernetes 1.36 and later uses the `v3_projectcalico_org.yaml` CRD manifest, followed by the Tigera Operator and Calico custom resources. See the [Calico Kubernetes requirements](https://docs.tigera.io/calico/latest/getting-started/kubernetes/requirements) and [official quickstart](https://docs.tigera.io/calico/latest/getting-started/kubernetes/quickstart).
+
+The node OS is Ubuntu 22.04.5 with kernel 5.15, which meets the documented Linux kernel 5.10-or-later requirement.
+
+### Pre-installation network check
+
+Before applying Calico, confirm that `192.168.0.0/16` is not used by the LAN, VPN, routed networks, or any network that needs to communicate with this cluster. If it overlaps, stop and redesign the Pod CIDR before proceeding. Do not attempt to fix an overlap by changing only the Calico pool after kubeadm has already been initialized.
+
+### Installation procedure
+
+Run these commands on `k8s-dev-master`:
+
+1. Install the Calico v3 CRDs for Kubernetes 1.36 and later:
+
+```bash
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/v3_projectcalico_org.yaml
+```
+
+2. Install the Tigera Operator:
+
+```bash
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/tigera-operator.yaml
+```
+
+3. Download and inspect the Calico custom resources before applying them:
+
+```bash
+curl -LO https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/custom-resources.yaml
+grep -n -A5 -B3 'cidr:' custom-resources.yaml
+```
+
+Check the default IPv4 pool CIDR in the file. It must be `192.168.0.0/16` to match the Pod CIDR passed to kubeadm. If it differs, edit the file and set the pool CIDR to `192.168.0.0/16` before applying it.
+
+4. Apply the custom resources:
+
+```bash
+kubectl create -f custom-resources.yaml
+```
+
+5. Monitor the operator-managed Calico installation:
+
+```bash
+watch kubectl get tigerastatus
+```
+
+Wait for the Calico components to become available and check the workloads:
+
+```bash
+kubectl get pods -n calico-system -o wide
+kubectl get nodes -o wide
+```
+
+Do not join the workers until the Calico installation is healthy and the control-plane node reports `Ready`.
+
+Do not install a second CNI. Kubernetes clusters should use one Pod network provider. Record the actual commands and validation results below after execution.
 
 After Calico is installed, verify the control-plane node becomes Ready:
 
