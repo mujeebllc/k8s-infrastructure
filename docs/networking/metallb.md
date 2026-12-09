@@ -79,3 +79,18 @@ kubectl delete deployment metallb-test
 - Layer 2 mode uses ARP and is intended for clients on the same Layer 2 segment. Routing the VIPs from other subnets requires suitable network routing.
 - Layer 2 mode elects one speaker node to announce a given service IP. It does not provide multi-node active-active ingress bandwidth.
 - Remove the test Service and Deployment after validation; retain the MetalLB installation and pool configuration.
+
+
+## DEV deployment status
+
+**Validated on 2026-12-09**
+
+- MetalLB controller: 1/1 Running.
+- Speaker DaemonSet: 3/3 pods Running across the three DEV nodes.
+- `dev-pool` and `dev-l2` resources: created successfully.
+- Test `LoadBalancer` Service: assigned `10.11.119.8` from the configured pool.
+- Test Service and Deployment: deleted after allocation test.
+
+The test confirmed address allocation by MetalLB. Reachability from an external client on the node network was not recorded, so external connectivity is not yet verified.
+
+The selected pool still needs formal reservation/exclusion from DHCP by the network team.
