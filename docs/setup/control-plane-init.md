@@ -189,40 +189,31 @@ All three nodes should eventually report `Ready`. CoreDNS pods should become Run
 
 ## 10. Initial control-plane attempt and Pod CIDR correction (2026-12-09)
 
-The first DEV control-plane initialization completed successfully on `k8s-dev-master`, but it used the original Pod CIDR `192.168.0.0/16`. Subsequent network review identified that this range contains the Windows Wi-Fi subnet `192.168.254.0/23`. This initial cluster configuration is therefore temporary and must be reset before Calico installation or worker joins. The replacement initialization must use `172.20.0.0/16`.
+The first DEV control-plane initialization completed with `192.168.0.0/16`, which overlaps the Windows Wi-Fi subnet `192.168.254.0/23`. On 2026-12-09, `kubeadm reset` was run on `k8s-dev-master`. The kubelet stopped, the etcd data directory and Kubernetes manifests/PKI were removed, and the old administrator kubeconfig was deleted. The remaining kube-proxy iptables rules were identified during cleanup. The standard CNI binaries in `/opt/cni/bin/` were retained; `/etc/cni/net.d/` contained no active CNI configuration. The node was then reinitialized with the corrected Pod CIDR `172.20.0.0/16`.
 
-The command used was the one in Section 4, with:
-
-- Advertise address: `10.11.119.2`
-- Pod CIDR: `172.20.0.0/16`
-- Service CIDR: `10.96.0.0/12`
-- Kubernetes version: `v1.37.4`
-- CRI socket: `unix:///run/containerd/containerd.sock`
-
-The administrator kubeconfig was installed at `$HOME/.kube/config` for the `inara` user. The following commands completed and returned the results summarized below:
+The corrected initialization command in Section 4 was run successfully on `k8s-dev-master`. The administrator kubeconfig was recreated at `$HOME/.kube/config` for the `inara` user. The following commands were run:
 
 ```bash
-kubectl get nodes -o wide
-kubectl get pods -n kube-system -o wide
-kubectl cluster-info
+kubectl get nodes
+kubectl get pods -A
 ```
 
-Observed state immediately after initialization:
+Observed state after the corrected initialization (2026-12-09):
 
 | Resource | Observed state |
 |---|---|
-| API endpoint | `https://10.11.119.2:6443` reachable through kubectl |
-| Control-plane node | `k8s-dev-master`, `10.11.119.2`, Kubernetes `v1.37.4`, status `NotReady` |
+| API endpoint | `https://10.11.119.2:6443` |
+| Control-plane node | `k8s-dev-master`, Kubernetes `v1.37.4`, `NotReady` |
 | etcd | Running, 1/1 |
 | kube-apiserver | Running, 1/1 |
 | kube-controller-manager | Running, 1/1 |
 | kube-scheduler | Running, 1/1 |
 | kube-proxy | Running, 1/1 |
-| CoreDNS | Two pods Pending, no Pod IP assigned |
+| CoreDNS | Two pods Pending |
 
-This is the expected pre-CNI state: the control-plane static pods are running, but the node is NotReady and CoreDNS cannot be scheduled with working Pod networking until a CNI plugin is installed. The output from `kubectl cluster-info` confirms the API endpoint; its DNS proxy URL does not mean the CoreDNS pods are Ready.
+This is the expected pre-CNI state. The control-plane components are running, while the node remains `NotReady` and CoreDNS remains `Pending` until Calico provides Pod networking. The corrected Pod CIDR is `172.20.0.0/16`.
 
-Next action: perform a controlled `kubeadm reset` on the control-plane node, clean up the local kubeconfig and residual CNI state as appropriate, then initialize again with `--pod-network-cidr=172.20.0.0/16`. Do not install Calico or join workers until the corrected initialization is verified. Record the reset and second initialization results after they actually occur.
+Next action: install Calico v3.33.1 using the procedure in Section 6, with its IPv4 pool set to `172.20.0.0/16`. Do not join workers until Calico is healthy and the control-plane node reports `Ready`.
 
 ## 11. Security and operational notes
 
@@ -232,15 +223,17 @@ Next action: perform a controlled `kubeadm reset` on the control-plane node, cle
 - This topology has one control-plane node and therefore no control-plane high availability.
 - Do not use `kubeadm reset` as a routine troubleshooting step. Assess the existing cluster state and the specific failure first.
 
-## 10. Implementation record
+## 12. Implementation record
 
 Update this document and the architecture topology after each stage is actually completed. Record the reset, corrected initialization, installed Calico release, and observed validation results. Never record bootstrap tokens, join hashes, or kubeconfig contents.
 
 | Stage | Status |
 |---|---|
-| Initial kubeadm init | Completed using the original Pod CIDR `192.168.0.0/16`; configuration is being replaced because it overlaps the Windows Wi-Fi subnet |
-| kubectl administrator configuration | Completed for the `inara` user; API access verified |
-| Reset and reinitialize with Pod CIDR `172.20.0.0/16` | Pending; do this before Calico installation |\n| Calico installation and Pod network validation | Pending; required before workers are joined |
+| Initial kubeadm init | Completed with `192.168.0.0/16`; reset because it overlapped the Windows Wi-Fi subnet |
+| kubeadm reset and local cleanup | Completed on 2026-12-09; old kubeconfig removed and no active CNI configuration remained |
+| Corrected kubeadm init | Completed on 2026-12-09 with Pod CIDR `172.20.0.0/16` |
+| kubectl administrator configuration | Recreated for the `inara` user; API access verified |
+| Calico installation and Pod network validation | Pending; required before workers are joined |
 | Worker 1 join | Pending execution |
 | Worker 2 join | Pending execution |
 | Three-node Ready validation | Pending execution |
