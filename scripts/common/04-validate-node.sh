@@ -66,7 +66,7 @@ if [[ ! -S /run/containerd/containerd.sock ]]; then
     fail "Containerd socket not found."
 fi
 
-if ! ctr plugins ls | awk '$2 ~ /cri/ && $NF == "ok" { found=1 } END { exit !found }'; then
+if ! ctr plugins ls | awk '$1 ~ /cri/ && $NF == "ok" { found=1 } END { exit !found }'; then
     ctr plugins ls || true
     fail "Containerd CRI plugin is not healthy."
 fi
