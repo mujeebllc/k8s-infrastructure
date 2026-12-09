@@ -87,7 +87,8 @@ apt-cache madison containerd.io
 
 ## Infrastructure Guides
 
-- [MetalLB for DEV](docs/networking/metallb.md) (implementation guide; deployment is pending).
+- [MetalLB for DEV](docs/networking/metallb.md) (deployed and allocation-tested).
+- [Longhorn for DEV](docs/storage/longhorn.md) (configuration committed; deployment pending).
 
 ## Not Yet Implemented
 
@@ -97,7 +98,7 @@ The current scripts do not:
 - Join worker nodes.
 - Install Calico.
 - Configure MetalLB.
-- Install Longhorn.
+- Install Longhorn (configuration and guide are committed; node preparation and deployment are pending).
 - Install Gateway API or Envoy Gateway.
 - Install cert-manager.
 - Install Vault or External Secrets Operator.
