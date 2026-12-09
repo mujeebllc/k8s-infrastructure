@@ -21,7 +21,7 @@ This document describes the DEV environment only. The PROD environment is out of
 | Container runtime | containerd 2.4.2 |
 | Container runtime interface | CRI |
 | Node network | `10.11.119.0/24` |
-| Cluster status | Control plane Ready; Calico v3.33.1 healthy; workers not joined |
+| Cluster status | Three nodes Ready; Calico v3.33.1 healthy |
 
 The cluster currently consists of three VMs on the same node subnet.
 
@@ -146,11 +146,11 @@ This is a single-control-plane topology. It does not provide control-plane high 
 | Reset and corrected control-plane initialization | Completed on 2026-12-09 using `172.20.0.0/16` |
 | kubectl administrator configuration | Recreated; API access verified |
 | Calico installation and Pod network validation | Completed on 2026-12-09; control plane Ready and Tigera components healthy |
-| Worker 1 and worker 2 join | Pending; wait for Calico validation |
-| Three-node Kubernetes readiness validation | Pending execution |
+| Worker 1 and worker 2 join | Completed on 2026-12-09; both nodes Ready |
+| Three-node Kubernetes readiness validation | Completed on 2026-12-09; all three nodes Ready |
 | MetalLB, Longhorn and Gateway API components | Not started |
 
-**Observed implementation state (2026-12-09):** the first kubeadm initialization used `192.168.0.0/16` and was reset after identifying its overlap with the Windows Wi-Fi subnet `192.168.254.0/23`. The control plane was successfully reinitialized with Pod CIDR `172.20.0.0/16`. kubectl reaches `https://10.11.119.2:6443`. The node currently reports `NotReady`; etcd, kube-apiserver, kube-controller-manager, kube-scheduler, and kube-proxy are Running; both CoreDNS pods are Pending. This is the expected state before CNI installation. Calico has not yet been installed, and neither worker has joined.
+**Observed implementation state (2026-12-09):** the first kubeadm initialization used `192.168.0.0/16` and was reset after identifying its overlap with the Windows Wi-Fi subnet `192.168.254.0/23`. The control plane was successfully reinitialized with Pod CIDR `172.20.0.0/16`. Calico v3.33.1 was installed and all Tigera status components reported Available, not Progressing, and not Degraded. Both workers joined successfully. Final validation with `kubectl get nodes -o wide` showed `k8s-dev-master` at `10.11.119.2`, `k8s-dev-w1` at `10.11.119.3`, and `k8s-dev-w2` at `10.11.119.4`, all in Ready state on Kubernetes `v1.37.4`. Calico node agents were Running and Ready on all three nodes.
 
 ## 9. Build sequence
 
@@ -160,8 +160,8 @@ The DEV cluster will be implemented in this order:
 2. Initialize the control plane with `kubeadm init` using the values in `docs/setup/control-plane-init.md`.
 3. Configure `kubectl` access for cluster administration.
 4. Install Calico with the selected Pod CIDR and validate Pod networking. **Completed on 2026-12-09.**
-5. Join `k8s-dev-w1` and `k8s-dev-w2` using the generated kubeadm join command.
-6. Validate node readiness and cluster DNS/networking.
+5. Join `k8s-dev-w1` and `k8s-dev-w2` using the generated kubeadm join command. **Completed on 2026-12-09.**
+6. Validate node readiness and cluster DNS/networking. **Three-node Ready validation completed on 2026-12-09.**
 7. Install and validate MetalLB after selecting a non-conflicting address pool.
 8. Install and validate Longhorn.
 9. Configure Gateway API and deploy Envoy Gateway.
