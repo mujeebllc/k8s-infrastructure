@@ -21,7 +21,7 @@ This document describes the DEV environment only. The PROD environment is out of
 | Container runtime | containerd 2.4.2 |
 | Container runtime interface | CRI |
 | Node network | `10.11.119.0/24` |
-| Cluster status | Control plane initialized with corrected Pod CIDR `172.20.0.0/16`; Calico not yet installed; workers not joined |
+| Cluster status | Control plane Ready; Calico v3.33.1 healthy; workers not joined |
 
 The cluster currently consists of three VMs on the same node subnet.
 
@@ -106,7 +106,7 @@ The following components are part of the intended DEV cluster build. They are **
 
 | Component | Intended responsibility | Status |
 |---|---|---|
-| Calico | Kubernetes Pod networking and network policy | Pending installation |
+| Calico | Kubernetes Pod networking and network policy | Installed; all Tigera status components available |
 | MetalLB | LoadBalancer IP allocation for bare-metal/on-premises services | Pending |
 | Longhorn | Distributed persistent block storage | Pending |
 | Gateway API | Kubernetes north-south traffic routing API | Pending |
@@ -145,7 +145,7 @@ This is a single-control-plane topology. It does not provide control-plane high 
 | Initial `kubeadm init` on control plane | Completed on 2026-12-09 using `192.168.0.0/16`; reset due to overlap |
 | Reset and corrected control-plane initialization | Completed on 2026-12-09 using `172.20.0.0/16` |
 | kubectl administrator configuration | Recreated; API access verified |
-| Calico installation and Pod network validation | Pending; control plane currently NotReady before CNI |
+| Calico installation and Pod network validation | Completed on 2026-12-09; control plane Ready and Tigera components healthy |
 | Worker 1 and worker 2 join | Pending; wait for Calico validation |
 | Three-node Kubernetes readiness validation | Pending execution |
 | MetalLB, Longhorn and Gateway API components | Not started |
@@ -159,7 +159,7 @@ The DEV cluster will be implemented in this order:
 1. Verify that the selected Pod CIDR does not overlap with existing routed or VPN networks.
 2. Initialize the control plane with `kubeadm init` using the values in `docs/setup/control-plane-init.md`.
 3. Configure `kubectl` access for cluster administration.
-4. Install Calico with the selected Pod CIDR and validate Pod networking.
+4. Install Calico with the selected Pod CIDR and validate Pod networking. **Completed on 2026-12-09.**
 5. Join `k8s-dev-w1` and `k8s-dev-w2` using the generated kubeadm join command.
 6. Validate node readiness and cluster DNS/networking.
 7. Install and validate MetalLB after selecting a non-conflicting address pool.
