@@ -133,7 +133,44 @@ Expected node inventory after successful joining:
 
 All three nodes should eventually report `Ready`. CoreDNS pods should become Running after the Pod network is operational. Investigate any node that remains NotReady before proceeding to MetalLB, Longhorn, or Gateway API.
 
-## 9. Security and operational notes
+## 10. Observed control-plane initialization (2026-12-09)
+
+The first DEV control-plane initialization completed successfully on `k8s-dev-master`.
+
+The command used was the one in Section 4, with:
+
+- Advertise address: `10.11.119.2`
+- Pod CIDR: `192.168.0.0/16`
+- Service CIDR: `10.96.0.0/12`
+- Kubernetes version: `v1.37.4`
+- CRI socket: `unix:///run/containerd/containerd.sock`
+
+The administrator kubeconfig was installed at `$HOME/.kube/config` for the `inara` user. The following commands completed and returned the results summarized below:
+
+```bash
+kubectl get nodes -o wide
+kubectl get pods -n kube-system -o wide
+kubectl cluster-info
+```
+
+Observed state immediately after initialization:
+
+| Resource | Observed state |
+|---|---|
+| API endpoint | `https://10.11.119.2:6443` reachable through kubectl |
+| Control-plane node | `k8s-dev-master`, `10.11.119.2`, Kubernetes `v1.37.4`, status `NotReady` |
+| etcd | Running, 1/1 |
+| kube-apiserver | Running, 1/1 |
+| kube-controller-manager | Running, 1/1 |
+| kube-scheduler | Running, 1/1 |
+| kube-proxy | Running, 1/1 |
+| CoreDNS | Two pods Pending, no Pod IP assigned |
+
+This is the expected pre-CNI state: the control-plane static pods are running, but the node is NotReady and CoreDNS cannot be scheduled with working Pod networking until a CNI plugin is installed. The output from `kubectl cluster-info` confirms the API endpoint; its DNS proxy URL does not mean the CoreDNS pods are Ready.
+
+Next action: install and validate Calico using the selected Pod CIDR. Do not join worker nodes until the Pod network is operational.
+
+## 11. Security and operational notes
 
 - Keep `/etc/kubernetes/admin.conf` private. It grants cluster-admin access.
 - Do not store bootstrap tokens, private keys, or kubeconfig credentials in Git.
@@ -147,9 +184,9 @@ Update this document and the architecture topology after each stage is actually 
 
 | Stage | Status |
 |---|---|
-| kubeadm init | Pending execution |
-| kubectl administrator configuration | Pending execution |
-| Calico installation and Pod network validation | Pending execution |
+| kubeadm init | Completed on `k8s-dev-master` using the documented address, Pod CIDR, Service CIDR, Kubernetes version, and containerd socket |
+| kubectl administrator configuration | Completed for the `inara` user; API access verified |
+| Calico installation and Pod network validation | Pending; required before workers are joined |
 | Worker 1 join | Pending execution |
 | Worker 2 join | Pending execution |
 | Three-node Ready validation | Pending execution |
