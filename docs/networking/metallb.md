@@ -12,9 +12,9 @@ DEV uses Layer 2 advertisement on the node network. MetalLB assigns a virtual IP
 |---|---|
 | Node subnet | `10.11.119.0/24` |
 | Gateway | `10.11.119.1` |
-| Candidate pool | `10.11.119.240-10.11.119.250` |
+| Candidate pool | `10.11.119.8-10.11.119.12` |
 
-**Do not apply the candidate pool until every address is confirmed unused and excluded from DHCP/IPAM.** Replace it in `config/dev/metallb-pool.yaml` if the network administrator reserves a different range.
+**Selected DEV pool:** `10.11.119.8-10.11.119.12`. This range was selected based on an ICMP scan, which does not prove that the addresses are unallocated. The user intends to coordinate formal reservation with the network team later. Applying it before confirmation carries an IP-conflict risk.
 
 ## Install
 
@@ -36,29 +36,7 @@ kubectl wait -n metallb-system --for=condition=Ready pod -l app=metallb,componen
 
 ## Configure the address pool and Layer 2 advertisement
 
-Create `config/dev/metallb-pool.yaml` after confirming the pool is reserved:
-
-```yaml
-apiVersion: metallb.io/v1beta1
-kind: IPAddressPool
-metadata:
-  name: dev-pool
-  namespace: metallb-system
-spec:
-  addresses:
-    - 10.11.119.240-10.11.119.250
----
-apiVersion: metallb.io/v1beta1
-kind: L2Advertisement
-metadata:
-  name: dev-l2
-  namespace: metallb-system
-spec:
-  ipAddressPools:
-    - dev-pool
-```
-
-Apply and inspect:
+The manifest is committed at `config/dev/metallb-pool.yaml`. Apply it:
 
 ```bash
 kubectl apply -f config/dev/metallb-pool.yaml
