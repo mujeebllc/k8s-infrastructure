@@ -21,7 +21,7 @@ This document describes the DEV environment only. The PROD environment is out of
 | Container runtime | containerd 2.4.2 |
 | Container runtime interface | CRI |
 | Node network | `10.11.119.0/24` |
-| Cluster status | Nodes bootstrapped; cluster not initialized |
+| Cluster status | Node prerequisites validated; control-plane initialization pending |
 
 The cluster currently consists of three VMs on the same node subnet.
 
@@ -68,14 +68,17 @@ All three nodes are configured on the following subnet:
 
 The node subnet is the existing VM network. It is distinct from the Kubernetes Pod network and Service network.
 
-The following cluster network values have **not yet been selected or configured**:
+The selected cluster network values are:
 
-- Control-plane endpoint / API server endpoint
-- Pod CIDR
-- Service CIDR
-- MetalLB address pool
+| Cluster network property | Value | Purpose |
+|---|---|---|
+| API server advertise address | `10.11.119.2` | Control-plane node address |
+| API server port | `6443` | Kubernetes API |
+| Pod CIDR | `192.168.0.0/16` | Pod networking, to be configured through Calico |
+| Service CIDR | `10.96.0.0/12` | ClusterIP service virtual addresses |
+| MetalLB address pool | Not selected | To be chosen before MetalLB installation |
 
-These values must be decided and recorded before the relevant cluster and networking components are configured. Do not assume that the Pod CIDR, Service CIDR, or MetalLB pool is the same as the node subnet.
+The Pod CIDR and Service CIDR are separate from the existing node subnet (`10.11.119.0/24`). Confirm that the Pod CIDR does not overlap with any LAN, VPN, routed, or infrastructure network that must communicate with the cluster. The API endpoint is the control-plane node itself; this single-control-plane design does not currently use a highly available virtual endpoint.
 
 ## 5. Node software baseline
 
@@ -139,9 +142,11 @@ This is a single-control-plane topology. It does not provide control-plane high 
 | Node prerequisite bootstrap on worker 1 | Completed |
 | Node prerequisite bootstrap on worker 2 | Completed |
 | Post-reboot validation of all three nodes | Completed |
-| `kubeadm init` on control plane | Not started |
-| Worker join | Not started |
-| CNI installation and cluster networking validation | Not started |
+| `kubeadm init` on control plane | Pending execution |
+| kubectl administrator configuration | Pending execution |
+| Calico installation and Pod network validation | Pending execution |
+| Worker join | Pending execution |
+| Three-node Kubernetes readiness validation | Pending execution |
 | MetalLB, Longhorn and Gateway API components | Not started |
 
 **Important:** Successful node bootstrap validation confirms that the node prerequisites are prepared. It does not mean that a Kubernetes cluster exists or that the nodes are Ready in Kubernetes.
@@ -150,16 +155,18 @@ This is a single-control-plane topology. It does not provide control-plane high 
 
 The DEV cluster will be implemented in this order:
 
-1. Finalize the cluster networking values and control-plane endpoint.
-2. Initialize the control plane with `kubeadm init`.
+1. Verify that the selected Pod CIDR does not overlap with existing routed or VPN networks.
+2. Initialize the control plane with `kubeadm init` using the values in `docs/setup/control-plane-init.md`.
 3. Configure `kubectl` access for cluster administration.
-4. Install Calico and validate Pod networking.
-5. Join `k8s-dev-w1` and `k8s-dev-w2` to the cluster.
+4. Install Calico with the selected Pod CIDR and validate Pod networking.
+5. Join `k8s-dev-w1` and `k8s-dev-w2` using the generated kubeadm join command.
 6. Validate node readiness and cluster DNS/networking.
-7. Install and validate MetalLB.
+7. Install and validate MetalLB after selecting a non-conflicting address pool.
 8. Install and validate Longhorn.
 9. Configure Gateway API and deploy Envoy Gateway.
-10. Record the actual configuration, validation output, and any deviations from this topology.
+10. Record actual configuration, validation output, and deviations in the relevant setup documents.
+
+The control-plane initialization and worker-join procedure is documented in [`docs/setup/control-plane-init.md`](../setup/control-plane-init.md).
 
 Each implementation stage should have its own setup document under `docs/setup/` or `docs/components/`.
 
