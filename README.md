@@ -85,6 +85,10 @@ apt-cache madison kubelet kubeadm kubectl
 apt-cache madison containerd.io
 ```
 
+## Infrastructure Guides
+
+- [MetalLB for DEV](docs/networking/metallb.md) (implementation guide; deployment is pending).
+
 ## Not Yet Implemented
 
 The current scripts do not:
