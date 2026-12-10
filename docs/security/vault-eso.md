@@ -29,7 +29,7 @@ Vault is the source of truth. ESO reads only the paths allowed by its Vault poli
 |---|---|
 | Kubernetes | DEV cluster, v1.37.4 |
 | Vault | Single server replica using integrated Raft storage |
-| Vault storage | Longhorn PVC, initially 10Gi |
+| Vault storage | Longhorn PVC, 4Gi |
 | Vault service | Internal ClusterIP only |
 | Vault listener | HTTP inside the cluster for this isolated lab stage; no public Gateway route |
 | Secret engine | KV v2 mounted at `secret/` |
