@@ -83,7 +83,7 @@ Do not rerun an install blindly against an existing release. Use `helm status va
 
 The committed ESO Helm values are in `config/dev/external-secrets/values.yaml`. The chart version is pinned in `versions.env` as `EXTERNAL_SECRETS_CHART_VERSION="2.15.0"`.
 
-The values explicitly enable Helm-managed CRDs. Other chart settings retain the chart defaults. The controller's generated ServiceAccount and RBAC are created by the chart; Kubernetes auth will later use a ServiceAccount token requested for the Vault audience.
+The values explicitly enable Helm-managed CRDs. Other chart settings retain the chart defaults. The controller's generated ServiceAccount and chart-managed RBAC are created by the chart. The additional namespaced TokenRequest permission required for Vault Kubernetes authentication is defined in `config/dev/external-secrets/tokenrequest-rbac.yaml`. It grants only `create` on `serviceaccounts/token` in the `external-secrets` namespace to the ESO controller ServiceAccount.
 
 ### Install or reconcile ESO
 
@@ -118,6 +118,26 @@ The user-provided cluster output confirmed these three ESO workloads were all `1
 The output also confirmed the ESO CRDs were registered, including `externalsecrets.external-secrets.io`, `clustersecretstores.external-secrets.io`, and `clusterexternalsecrets.external-secrets.io`, along with generator CRDs.
 
 The subsequent ServiceAccount and service inspection confirmed the ESO controller ServiceAccount is `external-secrets`, the Vault server ServiceAccount is `vault`, and the Vault services `vault` and `vault-active` are internal ClusterIP services on port 8200. The ESO controller, certificate controller, and webhook Deployments were each reported 1/1 available. Helm release status was not included in the supplied output.
+
+### Grant ESO TokenRequest permission
+
+The inspected cluster permissions showed that the ESO controller ServiceAccount could not create TokenRequest subresources. The required least-privilege Role and RoleBinding are maintained in `config/dev/external-secrets/tokenrequest-rbac.yaml`.
+
+Apply from the repository root after confirming the DEV context:
+
+~~~bash
+kubectl apply -f config/dev/external-secrets/tokenrequest-rbac.yaml
+~~~
+
+Verify the exact permission:
+
+~~~bash
+kubectl auth can-i create serviceaccounts/token \
+  --as=system:serviceaccount:external-secrets:external-secrets \
+  -n external-secrets
+~~~
+
+Expected result: `yes`. This permission allows ESO to request short-lived tokens for the configured Vault audience. It does not grant ESO general Kubernetes Secret access beyond its existing controller permissions.
 
 ### Verify ESO
 
