@@ -170,7 +170,15 @@ Before choosing a range:
 4. Record the approved range in `config/prod/cluster.env.example`.
 5. Create a PROD-specific IPAddressPool and L2Advertisement manifest, with a PROD-specific name.
 
-Install the same MetalLB release validated in DEV (v0.16.2) only after reviewing compatibility and the official release manifests. Apply the PROD pool manifest, then verify:
+Install the same MetalLB release validated in DEV (v0.16.2) only after reviewing compatibility and the official release manifests:
+
+```bash
+kubectl apply -f https://raw.githubusercontent.com/metallb/metallb/v0.16.2/config/manifests/metallb-native.yaml
+kubectl wait -n metallb-system --for=condition=Ready pod -l app=metallb,component=controller --timeout=180s
+kubectl wait -n metallb-system --for=condition=Ready pod -l app=metallb,component=speaker --timeout=180s
+```
+
+After the pool has been formally reserved, create `config/prod/metallb-pool.yaml` using the approved range and PROD-specific resource names. Do not apply a guessed or placeholder address range. Then apply the reviewed PROD pool manifest and verify:
 
 ```bash
 kubectl get pods -n metallb-system -o wide
@@ -183,7 +191,7 @@ Create a temporary LoadBalancer Service to test allocation only after the pool i
 
 DEV uses Longhorn v1.13.0 and a three-replica default StorageClass. Use that release as the starting point only after compatibility review.
 
-Before installation, inspect the actual PROD disks and choose a dedicated, persistent disk path on every node. Confirm capacity and failure-domain assumptions. Do not blindly reuse a root-filesystem path or the DEV values file without verifying the PROD disk layout.
+Before installation, inspect the actual PROD disks and choose a dedicated, persistent disk path on every node. Confirm capacity and failure-domain assumptions. The starting values are in `config/prod/longhorn-values.yaml`, based on the DEV three-node layout and `/var/lib/longhorn/` path. Verify that path and available capacity on all three PROD nodes before applying it. If dedicated virtual disks are used, mount them consistently and update `defaultDataPath` first.
 
 Prepare a PROD-specific Longhorn values file with:
 - Production-approved disk path and node enrollment policy.
@@ -192,11 +200,47 @@ Prepare a PROD-specific Longhorn values file with:
 - Tolerations/node scheduling policy reviewed for the PROD topology.
 - Backup target configured and tested before production data is stored.
 
-Install with the reviewed pinned chart and values. Verify all Longhorn nodes are Ready and schedulable. Create a test PVC, write/read a test file, reschedule the Pod, and verify persistence. Configure and test backups and restore. Do not claim production storage readiness until restore has been tested.
+Install with Helm from the repository root after reviewing the PROD values:
+
+```bash
+helm repo add longhorn https://charts.longhorn.io
+helm repo update
+kubectl create namespace longhorn-system
+source versions.env
+helm upgrade --install longhorn longhorn/longhorn \\
+  --namespace longhorn-system \\
+  --version "${LONGHORN_CHART_VERSION}" \\
+  --values config/prod/longhorn-values.yaml \\
+  --wait \\
+  --timeout 15m
+```
+
+Install the node prerequisites on all three nodes (`open-iscsi`, `nfs-common`, `iscsid`, and `dm_crypt`), following the [Longhorn prerequisites](../storage/longhorn.md). Do not disable multipath services if the host intentionally uses multipath storage. Label each approved node only after its storage path has been checked:
+
+```bash
+kubectl label node k8s-prod-master node.longhorn.io/create-default-disk=true
+kubectl label node k8s-prod-w1 node.longhorn.io/create-default-disk=true
+kubectl label node k8s-prod-w2 node.longhorn.io/create-default-disk=true
+```
+
+Verify all Longhorn nodes are Ready and schedulable. Create a test PVC, write/read a test file, reschedule the Pod, and verify persistence. Configure and test backups and restore. Do not claim production storage readiness until restore has been tested.
 
 ## 11. Stage 7: install Gateway API and Envoy Gateway
 
-Use the DEV-tested Gateway API/Envoy Gateway versions as compatibility candidates, not as an unreviewed production upgrade. Install the compatible Gateway API CRDs, then Envoy Gateway v1.10.0 using a PROD-specific configuration.
+Use the DEV-tested Gateway API/Envoy Gateway versions as compatibility candidates, not as an unreviewed production upgrade. Install Envoy Gateway v1.10.0 with Helm; the chart installs its compatible Gateway API CRDs by default:
+
+```bash
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \\
+  --version 1.10.0 \\
+  --namespace envoy-gateway-system \\
+  --create-namespace
+
+kubectl wait --namespace envoy-gateway-system \\
+  --for=condition=Available deployment/envoy-gateway \\
+  --timeout=5m
+```
+
+Then create a PROD-specific GatewayClass and Gateway only after the MetalLB pool and TLS certificate are ready. Do not use the DEV HTTP-only Gateway manifest as the PROD listener configuration.
 
 The DEV Gateway manifest is an HTTP baseline. PROD must use reviewed DNS names, HTTPS listeners, certificate references, and approved exposure rules. Do not copy the DEV HTTP-only Gateway as a production-ready public entry point.
 
@@ -213,7 +257,15 @@ Confirm the Gateway is Programmed and its Envoy Service receives an address from
 
 ## 12. Stage 8: deploy and harden PROD Vault
 
-Use a separate PROD Vault deployment, namespace, storage, initialization, auth configuration, policies, and secret paths.
+Use a separate PROD Vault deployment, namespace, storage, initialization, auth configuration, policies, and secret paths. Add the HashiCorp chart repository and inspect the pinned chart before deployment:
+
+```bash
+helm repo add hashicorp https://helm.releases.hashicorp.com
+helm repo update
+helm show values hashicorp/vault --version "$(grep '^VAULT_CHART_VERSION=' versions.env | cut -d'=' -f2 | tr -d '"')" > /tmp/vault-chart-defaults.yaml
+```
+
+Do not install Vault until a PROD-specific values file has been reviewed for TLS certificate mounting, listener TLS paths, Raft retry-join addresses, replica placement, storage class/size, audit configuration, and resource requests/limits. The DEV `config/dev/vault-values.yaml` intentionally uses HTTP and one Raft replica; it must not be used for PROD. Once the production values file and certificates are ready, install using `helm upgrade --install vault hashicorp/vault --namespace vault --create-namespace --version 0.35.0 --values config/prod/vault-values.yaml --wait --timeout 10m`. The referenced PROD Vault values file is a required pre-deployment artifact and is intentionally not fabricated before the TLS and Raft design is decided.
 
 Do not copy `config/dev/vault-values.yaml`: DEV uses a one-replica Raft server with `tls_disable = 1`, which is a lab configuration. PROD must have:
 - TLS enabled with trusted certificates and hostname validation.
@@ -231,7 +283,25 @@ Keep Vault private to required cluster/operations network paths. Do not expose V
 
 ## 13. Stage 9: install ESO and connect it to PROD Vault
 
-Install External Secrets Operator using the DEV-tested chart version 2.15.0 after compatibility review. Maintain separate PROD values and RBAC files. Configure the controller ServiceAccount TokenRequest permissions and Vault TokenReview permissions according to the selected authentication design.
+Install External Secrets Operator using the DEV-tested chart version 2.15.0 after compatibility review. The PROD Helm values and namespaced TokenRequest RBAC baseline are in `config/prod/external-secrets/`. Install and apply them:
+
+```bash
+helm repo add external-secrets https://charts.external-secrets.io
+helm repo update
+
+helm upgrade --install external-secrets \\
+  external-secrets/external-secrets \\
+  --namespace external-secrets \\
+  --create-namespace \\
+  --version 2.15.0 \\
+  --values config/prod/external-secrets/values.yaml \\
+  --wait \\
+  --timeout 5m
+
+kubectl apply -f config/prod/external-secrets/tokenrequest-rbac.yaml
+```
+
+Configure the controller ServiceAccount TokenRequest permissions and Vault TokenReview permissions according to the selected authentication design.
 
 Create a PROD ClusterSecretStore pointing only to the PROD Vault TLS endpoint, PROD KV v2 mount, PROD Kubernetes auth mount, PROD role, PROD ESO ServiceAccount, and audience. Configure CA trust explicitly; do not use the DEV HTTP endpoint.
 
@@ -241,7 +311,16 @@ The DEV resource names (such as `vault-backend` and `eso-role`) may be reused in
 
 ## 14. Stage 10: install Argo CD
 
-Install Argo CD v3.6.3 as a version baseline after compatibility review, using a PROD-specific Kustomize directory referencing the upstream release manifest. Keep its API/UI private by default. Configure TLS, approved access controls, RBAC, and admin credential rotation.
+Install Argo CD v3.6.3 as a version baseline after compatibility review, using the PROD-specific Kustomize directory in `config/prod/argocd/`:
+
+```bash
+kubectl apply -f config/prod/argocd/namespace.yaml
+kubectl apply --server-side --force-conflicts -k config/prod/argocd
+kubectl wait -n argocd --for=condition=Available deployment/argocd-server --timeout=5m
+kubectl get pods -n argocd -o wide
+```
+
+Keep its API/UI private by default. Configure TLS, approved access controls, RBAC, and admin credential rotation.
 
 Verify Pods, Services, CRDs, and readiness. Do not register `mujeebllc/k8s-infrastructure` as an Argo CD repository or Application source. No application repository needs to be connected as part of this infrastructure installation. Configure application GitOps sources only when separately approved.
 
