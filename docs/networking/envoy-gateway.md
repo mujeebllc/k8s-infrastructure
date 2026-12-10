@@ -81,18 +81,44 @@ kubectl get crd httproutes.gateway.networking.k8s.io
 kubectl get gatewayclass
 ```
 
-## Next configuration stage
+## Create the DEV Gateway
 
-After the controller is Ready:
+The initial Gateway API resources are committed at `config/dev/envoy-gateway.yaml`. They define:
 
-1. Create an Envoy Gateway `GatewayClass`.
-2. Create a `Gateway` with an HTTP listener.
-3. Confirm that its generated Envoy Proxy Service has type `LoadBalancer` and receives an address from the MetalLB pool.
-4. Deploy a temporary test application and expose it with an `HTTPRoute`.
-5. Test routing from a client on the node network.
-6. Remove the temporary test application and route, but retain the Gateway infrastructure.
+- A cluster-scoped `GatewayClass` named `eg`, handled by Envoy Gateway.
+- A Gateway named `eg` in `envoy-gateway-system`.
+- An HTTP listener on port 80.
+- Route attachment from all namespaces, so application teams can create HTTPRoutes in their own namespaces.
 
-Do not create a second independent LoadBalancer Service for the same Gateway. The Gateway API controller manages the Envoy Proxy Service for the Gateway.
+Apply the resources:
+
+```bash
+kubectl apply -f config/dev/envoy-gateway.yaml
+```
+
+Wait for the GatewayClass and Gateway to be accepted/programmed:
+
+```bash
+kubectl get gatewayclass eg
+kubectl get gateway eg -n envoy-gateway-system -o yaml
+kubectl get gateway eg -n envoy-gateway-system -w
+```
+
+Inspect the Envoy Proxy Service created by the controller:
+
+```bash
+kubectl get svc -n envoy-gateway-system \
+  -l gateway.envoyproxy.io/owning-gateway-namespace=envoy-gateway-system, gateway.envoyproxy.io/owning-gateway-name=eg
+```
+
+The service should be type `LoadBalancer` and receive an address from the MetalLB pool. Do not create a second independent LoadBalancer Service for this Gateway.
+
+After the Gateway is Programmed and has an external address:
+
+1. Deploy a temporary test application and Service.
+2. Create an `HTTPRoute` in the application's namespace with `parentRefs` pointing to Gateway `eg` in `envoy-gateway-system`.
+3. Test routing from a client on the node network.
+4. Remove the temporary application and route, but retain the Gateway infrastructure.
 
 ## Validation criteria
 
@@ -116,4 +142,4 @@ Controller readiness alone does not prove that external ingress traffic works.
 
 ## DEV deployment status
 
-**Planned.** The chart version and installation procedure are pinned and documented. The controller, GatewayClass, Gateway, LoadBalancer Service and HTTPRoute have not yet been deployed or validated.
+**Controller installed and verified on 2026-12-10.** Helm release `eg` is deployed at chart/app version 1.10.0. The `envoy-gateway` Deployment is Available (1/1), its controller Pod is Running, and the Gateway API `Gateway` and `HTTPRoute` CRDs exist. The certificate-generation Job completed successfully. No GatewayClass, Gateway, Envoy Proxy Service or HTTPRoute has been created or validated yet.
