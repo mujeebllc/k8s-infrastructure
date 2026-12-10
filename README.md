@@ -1,9 +1,11 @@
 # Kubernetes Infrastructure
 
-Infrastructure automation for two kubeadm-based Kubernetes clusters:
+Infrastructure configuration and implementation records for two kubeadm-based Kubernetes clusters:
 
 - Development (DEV)
 - Production (PROD)
+
+This repository documents the infrastructure configuration, commands, verification, and operational decisions. It is not a GitOps deployment repository and must not be connected to Argo CD as an application source.
 
 ## Supported Environment
 
@@ -21,18 +23,20 @@ Infrastructure automation for two kubeadm-based Kubernetes clusters:
 
 ## Repository Structure
 
-```text
+~~~text
 k8s-infrastructure/
 ├── README.md
 ├── versions.env
 ├── config/
 │   ├── dev/
+│   │   ├── argocd/
+│   │   └── ...
 │   └── prod/
 └── scripts/
     ├── common/
     ├── dev/
     └── prod/
-```
+~~~
 
 ## Node Bootstrap
 
@@ -40,21 +44,55 @@ Run the appropriate command on each VM after confirming its hostname, static IP,
 
 DEV:
 
-```bash
+~~~bash
 sudo bash scripts/dev/setup-node.sh
-```
+~~~
 
 PROD:
 
-```bash
+~~~bash
 sudo bash scripts/prod/setup-node.sh
-```
+~~~
 
 ## Validation
 
-```bash
+~~~bash
 sudo bash scripts/common/04-validate-node.sh
-```
+~~~
+
+## Infrastructure Guides and DEV status
+
+- [DEV cluster topology](docs/architecture/cluster-topology.md).
+- [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
+- [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
+- [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
+- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. KV v2, Kubernetes auth, policy/role, and ESO integration remain pending.
+- Argo CD DEV installation configuration: [config/dev/argocd](config/dev/argocd/). Pinned upstream release v3.6.3; apply instructions are below. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
+
+## Deploy Argo CD in DEV
+
+Run from the repository root with the DEV cluster context selected:
+
+~~~bash
+kubectl apply -f config/dev/argocd/namespace.yaml
+
+kubectl apply \
+  --server-side \
+  --force-conflicts \
+  -k config/dev/argocd
+~~~
+
+The Kustomize configuration references the official Argo CD v3.6.3 installation manifest. The normal installation is used because Argo CD will manage workloads in this same DEV cluster. It installs Argo CD itself; it does not register this repository as an application source.
+
+Verify the installation:
+
+~~~bash
+kubectl get pods -n argocd -o wide
+kubectl get svc -n argocd
+kubectl get crd applications.argoproj.io applicationsets.argoproj.io
+~~~
+
+Do not expose the Argo CD API/UI publicly until its access path and TLS configuration have been deliberately configured. The initial admin credential is stored in the argocd-initial-admin-secret Kubernetes Secret; retrieve it only through a secure local terminal and change it after first login. Never commit it.
 
 ## Bootstrap Scope
 
@@ -62,51 +100,34 @@ The current scripts:
 
 1. Detect supported Ubuntu versions and CPU architecture.
 2. Check required commands and package-repository DNS resolution.
-3. Disable swap and persist that setting in `/etc/fstab`.
+3. Disable swap and persist that setting in /etc/fstab.
 4. Configure required kernel modules and networking parameters.
 5. Install containerd and configure the systemd cgroup driver.
 6. Verify that the containerd CRI plugin is healthy.
 7. Install kubelet, kubeadm and kubectl.
 8. Hold Kubernetes packages and validate node prerequisites.
 
-The containerd installer backs up an existing `/etc/containerd/config.toml` before changing its cgroup setting. Review existing custom containerd configuration before running the bootstrap.
+The containerd installer backs up an existing /etc/containerd/config.toml before changing its cgroup setting. Review existing custom containerd configuration before running the bootstrap.
 
 ## Version Management
 
-- `KUBERNETES_MINOR_VERSION` selects the Kubernetes apt repository.
-- `KUBERNETES_PACKAGE_VERSION` optionally pins the exact Debian package version for kubelet, kubeadm and kubectl. Leave it empty to install the latest available patch in that minor repository.
-- `CONTAINERD_PACKAGE_VERSION` optionally pins the exact `containerd.io` package version.
-- For repeatable DEV and PROD installations, determine the available package versions and set the same pins before bootstrapping either cluster.
-
-To inspect available package versions after configuring the repositories:
-
-```bash
-apt-cache madison kubelet kubeadm kubectl
-apt-cache madison containerd.io
-```
-
-## Infrastructure Guides
-
-- [MetalLB for DEV](docs/networking/metallb.md) (deployed and allocation-tested).
-- [Longhorn for DEV](docs/storage/longhorn.md) (deployed; three nodes Ready/schedulable; PVC persistence across Pod recreation verified).
-- [Envoy Gateway for DEV](docs/networking/envoy-gateway.md) (deployed; Gateway programmed; internal and external HTTP routing verified; temporary test workload removed).
-- [Vault and External Secrets Operator for DEV](docs/security/vault-eso.md) (architecture and deployment plan documented; installation is the next stage).
+- KUBERNETES_MINOR_VERSION selects the Kubernetes apt repository.
+- KUBERNETES_PACKAGE_VERSION optionally pins the exact Debian package version for kubelet, kubeadm and kubectl.
+- CONTAINERD_PACKAGE_VERSION optionally pins the exact containerd.io package version.
+- Component chart and release versions are recorded in versions.env.
 
 ## Not Yet Implemented
 
 The current scripts do not:
 
-- Initialize the control plane.
-- Join worker nodes.
-- Install Calico.
-- Configure MetalLB.
-- Automate Longhorn installation through the node/bootstrap scripts (Longhorn is currently deployed manually using the documented Helm procedure).
-- Automate Envoy Gateway installation and Gateway/HTTPRoute configuration through infrastructure scripts (currently deployed manually using the documented Helm and manifest procedures).
+- Initialize or join Kubernetes nodes.
+- Install Calico, MetalLB, Longhorn, Envoy Gateway, Vault, ESO, or Argo CD automatically as part of node bootstrap.
+- Configure Gateway API routes for application workloads.
+- Configure Vault KV v2, Kubernetes auth, ESO policy/role, or ESO synchronization.
 - Install cert-manager.
-- Install Argo CD.
 - Deploy monitoring and logging.
 
-These will be implemented as separate infrastructure stages.
+Cluster components are installed and managed as separate infrastructure stages. The configuration files and documentation record those stages; they are not automatically applied by the node bootstrap scripts.
 
 ## Important Notes
 
@@ -114,3 +135,4 @@ These will be implemented as separate infrastructure stages.
 - Review configuration and existing runtime settings before running scripts.
 - Bootstrap scripts require root privileges and internet access to the configured package repositories.
 - Node validation checks prerequisites only. It does not prove that a Kubernetes cluster is healthy.
+- Do not commit credentials, unseal keys, kubeconfigs, bootstrap tokens, or generated secret values.
