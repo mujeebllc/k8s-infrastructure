@@ -129,15 +129,21 @@ Apply from the repository root after confirming the DEV context:
 kubectl apply -f config/dev/external-secrets/tokenrequest-rbac.yaml
 ~~~
 
-Verify the exact permission:
+The direct TokenRequest API test succeeded when run with the ESO ServiceAccount identity and groups, requesting audience `vault`. The separate `kubectl auth can-i` check continued to report `no`, so the direct TokenRequest test is the confirmed functional result. Do not interpret the standalone `can-i` result as proof that token issuance is blocked.
 
 ~~~bash
-kubectl auth can-i create serviceaccounts/token \
+kubectl create token external-secrets \
+  -n external-secrets \
+  --audience=vault \
+  --duration=10m \
   --as=system:serviceaccount:external-secrets:external-secrets \
-  -n external-secrets
+  --as-group=system:serviceaccounts \
+  --as-group=system:serviceaccounts:external-secrets \
+  --as-group=system:authenticated \
+  >/dev/null && echo "TokenRequest succeeded"
 ~~~
 
-Expected result: `yes`. This permission allows ESO to request short-lived tokens for the configured Vault audience. It does not grant ESO general Kubernetes Secret access beyond its existing controller permissions.
+The command discards the token output. Do not print or store the returned JWT.
 
 ### Verify ESO
 
@@ -171,21 +177,100 @@ The Vault server was subsequently unsealed using the required key shares. The ob
 
 Never rerun `vault operator init` on this initialized server. Never commit or paste initialization output, unseal keys, administrative tokens, generated credentials, or Kubernetes Secret values.
 
-## Vault and ESO integration sequence
+## Vault Kubernetes authentication and ESO store
 
-The following work remains separate from installing the ESO controller:
+### Committed configuration
 
-1. Verify that the KV v2 secrets engine is enabled at `secret/`.
-2. Inspect the Vault pod's actual ServiceAccount and the in-cluster Vault service.
-3. Grant the Vault server ServiceAccount the minimum TokenReview permission required for Kubernetes auth.
-4. Enable Vault Kubernetes authentication and configure it to use the in-cluster Kubernetes API and Vault server ServiceAccount identity for TokenReview.
-5. Create a least-privilege Vault policy for the intended application secret paths.
-6. Create a Vault Kubernetes auth role bound to the ESO ServiceAccount in namespace `external-secrets`, with the Vault audience.
-7. Configure a `ClusterSecretStore` for the internal Vault service.
-8. Create a test KV v2 secret and `ExternalSecret`; verify synchronization without printing secret values.
-9. Document and test a Vault Raft snapshot and restore procedure.
+The following non-secret configuration is committed:
 
-Do not mark these steps complete until their commands and validation succeed. Do not use a static Vault token for ESO.
+- `config/dev/vault-tokenreview-rbac.yaml`: binds the Vault server ServiceAccount to the built-in `system:auth-delegator` ClusterRole.
+- `config/dev/vault-eso-policy.hcl`: least-privilege read policy limited to `secret/data/eso-demo/*`.
+- `config/dev/external-secrets/vault-clustersecretstore.yaml`: ClusterSecretStore using the internal Vault service, KV v2, Kubernetes auth, and a short-lived token for audience `vault`.
+- `config/dev/external-secrets/vault-smoke-test.yaml`: test ExternalSecret that reads a dummy `message` property from `eso-demo/smoke-test`.
+- `config/dev/external-secrets/tokenrequest-rbac.yaml`: namespaced TokenRequest Role and RoleBinding for ESO.
+
+### Confirmed prerequisites (2026-12-10)
+
+- Vault is initialized, unsealed, and active.
+- KV v2 is enabled at `secret/` (confirmed by `vault secrets list -detailed`, with `version:2`).
+- Vault's ServiceAccount is `vault` in namespace `vault`.
+- ESO's controller ServiceAccount is `external-secrets` in namespace `external-secrets`.
+- Vault's projected ServiceAccount token and Kubernetes CA are mounted in the Vault pod.
+- Vault's Kubernetes API endpoint is available in the pod as `https://10.96.0.1:443`.
+- The `vault-server-binding` ClusterRoleBinding grants Vault's ServiceAccount `system:auth-delegator`.
+- The actual TokenRequest test for ESO, requesting audience `vault`, succeeded. A separate `kubectl auth can-i` check reported `no`; the successful direct API test is the functional verification.
+- Vault Kubernetes auth is not yet enabled; the current auth list contains only `token/`.
+
+### Configure Vault
+
+From the repository root, first apply the committed Vault TokenReview binding. It is declarative and idempotent:
+
+~~~bash
+kubectl apply -f config/dev/vault-tokenreview-rbac.yaml
+~~~
+
+Then open a shell in the Vault pod and authenticate interactively with an administrative Vault token. Never put the token in a command, shell history, or repository:
+
+~~~bash
+kubectl exec -it -n vault vault-0 -- sh
+export VAULT_ADDR=http://127.0.0.1:8200
+vault login
+~~~
+
+Inside that same Vault shell, enable Kubernetes auth if it is not already enabled, configure the in-cluster API endpoint, install the committed policy from the repository through the control-plane shell in the next step, and create the ESO role:
+
+~~~bash
+vault auth enable kubernetes
+vault write auth/kubernetes/config \
+  kubernetes_host="https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT"
+vault write auth/kubernetes/role/eso-role \
+  bound_service_account_names=external-secrets \
+  bound_service_account_namespaces=external-secrets \
+  audience=vault \
+  policies=eso-read \
+  ttl=1h
+~~~
+
+If `vault auth enable kubernetes` reports that the mount already exists, do not force-enable it; continue by inspecting and configuring the existing mount. The Kubernetes auth configuration deliberately omits `token_reviewer_jwt` and `kubernetes_ca_cert`, so Vault uses its own mounted ServiceAccount token and CA. This requires the Vault ServiceAccount's TokenReview permission.
+
+In a second control-plane terminal, write the committed policy into Vault. This command assumes the interactive login has stored the Vault CLI token in the Vault pod's home directory:
+
+~~~bash
+kubectl exec -i -n vault vault-0 -- sh -c \
+  'export VAULT_ADDR=http://127.0.0.1:8200; vault policy write eso-read -' \
+  < config/dev/vault-eso-policy.hcl
+~~~
+
+If you prefer not to rely on the CLI token file between exec sessions, run `vault policy write eso-read -` inside the authenticated Vault shell and paste the contents of the committed HCL file there. Do not paste any credential into the terminal command itself.
+
+### Configure and test ESO
+
+After the Vault auth method, policy, and role have been configured, apply the committed ClusterSecretStore:
+
+~~~bash
+kubectl apply -f config/dev/external-secrets/vault-clustersecretstore.yaml
+kubectl get clustersecretstore vault-backend
+kubectl describe clustersecretstore vault-backend
+~~~
+
+Create a harmless test value in Vault. Run inside the authenticated Vault pod shell:
+
+~~~bash
+vault kv put secret/eso-demo/smoke-test message="ESO Vault integration successful"
+~~~
+
+Apply the test ExternalSecret:
+
+~~~bash
+kubectl apply -f config/dev/external-secrets/vault-smoke-test.yaml
+kubectl get externalsecret vault-eso-smoke-test -n external-secrets
+kubectl describe externalsecret vault-eso-smoke-test -n external-secrets
+kubectl get secret vault-eso-smoke-test -n external-secrets
+~~~
+
+Expected validation: the ClusterSecretStore becomes Ready, the ExternalSecret becomes Ready, and the target Kubernetes Secret exists. Do not print the Secret data or its decoded value. The test path is intentionally isolated; replace it with application-specific paths and narrowly scoped policies when integrating an application.
+
+Do not use a static Vault token for ESO.
 
 ## Validation
 
