@@ -11,6 +11,19 @@ persistence:
   reclaimPolicy: Delete
   volumeBindingMode: Immediate
 
+global:
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+longhornManager:
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
 defaultSettings:
   defaultDataPath: /var/lib/longhorn/
   createDefaultDiskLabeledNodes: true
+  taintToleration: "node-role.kubernetes.io/control-plane:NoSchedule"
