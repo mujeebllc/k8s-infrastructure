@@ -97,37 +97,82 @@ kubectl get nodes -L node.longhorn.io/create-default-disk
 
 Wait until Longhorn manager, CSI, UI, and related components are healthy. The manager DaemonSet should be 3/3, and all three `nodes.longhorn.io` resources should be Ready and schedulable with their intended disks. Confirm node and disk status in the UI before creating application volumes.
 
-## PVC test
+## PVC persistence test
 
-After the nodes and disks are healthy, create a small test claim:
+The DEV cluster's storage test used a 2 GiB dynamically provisioned PVC named `longhorn-test-pvc` and a BusyBox Pod named `longhorn-test`.
 
-Create the manifest:
+Create the PVC:
 
 ```bash
-cat <<'EOF' > /tmp/longhorn-test-pvc.yaml
+cat <<'EOF' > /tmp/longhorn-pvc-test.yaml
 apiVersion: v1
 kind: PersistentVolumeClaim
 metadata:
-  name: longhorn-test
+  name: longhorn-test-pvc
+  namespace: default
 spec:
   accessModes:
     - ReadWriteOnce
   storageClassName: longhorn
   resources:
     requests:
-      storage: 1Gi
+      storage: 2Gi
 EOF
+
+kubectl apply -f /tmp/longhorn-pvc-test.yaml
+kubectl get pvc longhorn-test-pvc
 ```
 
-Apply and verify:
+Create a Pod that writes a test file to the mounted volume:
 
 ```bash
-kubectl apply -f /tmp/longhorn-test-pvc.yaml
-kubectl get pvc longhorn-test
-kubectl get pv
+cat <<'EOF' > /tmp/longhorn-test-pod.yaml
+apiVersion: v1
+kind: Pod
+metadata:
+  name: longhorn-test
+  namespace: default
+spec:
+  containers:
+    - name: test
+      image: busybox:1.36
+      command:
+        - sh
+        - -c
+        - echo Longhorn-persistence-verified > /data/test.txt && sleep 36000
+      volumeMounts:
+        - name: storage
+          mountPath: /data
+  volumes:
+    - name: storage
+      persistentVolumeClaim:
+        claimName: longhorn-test-pvc
+EOF
+
+kubectl apply -f /tmp/longhorn-test-pod.yaml
+kubectl wait --for=condition=Ready pod/longhorn-test --timeout=180s
+kubectl exec longhorn-test -- cat /data/test.txt
 ```
 
-The PVC should become `Bound`. Then mount it in a test Pod, write a file, recreate the Pod, and confirm the file remains. Delete the test Pod and PVC after the test.
+To validate persistence across Pod recreation, delete and recreate the Pod without deleting the PVC:
+
+```bash
+kubectl delete pod longhorn-test
+kubectl apply -f /tmp/longhorn-test-pod.yaml
+kubectl wait --for=condition=Ready pod/longhorn-test --timeout=180s
+kubectl exec longhorn-test -- cat /data/test.txt
+```
+
+The expected output is `Longhorn-persistence-verified`. This test passed on DEV: the PVC reached `Bound`, the Pod mounted the volume, and the file remained after Pod recreation.
+
+Clean up the test resources when finished:
+
+```bash
+kubectl delete pod longhorn-test
+kubectl delete pvc longhorn-test-pvc
+```
+
+Deleting this test PVC also deletes its dynamically provisioned Longhorn volume because the StorageClass reclaim policy is `Delete`.
 
 ## Important operational notes
 
@@ -140,4 +185,6 @@ The PVC should become `Bound`. Then mount it in a test Pod, write a file, recrea
 
 ## DEV deployment status
 
-**Configuration committed; fresh deployment pending.** The earlier incomplete installation has been removed. Confirm node prerequisites on all three nodes, then install Longhorn using the pinned chart and corrected values. Installation is not considered complete until all three nodes are Ready/schedulable and the PVC persistence test passes.
+**Deployed and persistence-tested.** Longhorn chart `1.13.0` is installed in `longhorn-system` using the committed DEV values. The manager DaemonSet is 3/3 Ready; all three Longhorn Node resources are Ready and schedulable; the CSI components, engine images, instance managers, and UI are Running. The `longhorn` StorageClass is the default.
+
+A 2 GiB PVC was dynamically provisioned and reached `Bound`. A test Pod wrote `Longhorn-persistence-verified` to the mounted volume. After deleting and recreating the Pod while retaining the PVC, the same file content was readable. This validates persistence across Pod recreation. Node-failure recovery and backup/restore have not been tested.
