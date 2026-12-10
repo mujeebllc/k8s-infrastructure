@@ -181,7 +181,7 @@ Never rerun `vault operator init` on this initialized server. Never commit or pa
 
 ### Committed configuration
 
-The following non-secret configuration is committed:
+The following non-secret configuration is committed and applied where noted:
 
 - `config/dev/vault-tokenreview-rbac.yaml`: binds the Vault server ServiceAccount to the built-in `system:auth-delegator` ClusterRole.
 - `config/dev/vault-eso-policy.hcl`: least-privilege read policy limited to `secret/data/eso-demo/*`.
@@ -189,7 +189,7 @@ The following non-secret configuration is committed:
 - `config/dev/external-secrets/vault-smoke-test.yaml`: test ExternalSecret that reads a dummy `message` property from `eso-demo/smoke-test`.
 - `config/dev/external-secrets/tokenrequest-rbac.yaml`: namespaced TokenRequest Role and RoleBinding for ESO.
 
-### Confirmed prerequisites (2026-12-10)
+### Confirmed configuration and integration (2026-12-10)
 
 - Vault is initialized, unsealed, and active.
 - KV v2 is enabled at `secret/` (confirmed by `vault secrets list -detailed`, with `version:2`).
@@ -199,7 +199,7 @@ The following non-secret configuration is committed:
 - Vault's Kubernetes API endpoint is available in the pod as `https://10.96.0.1:443`.
 - The `vault-server-binding` ClusterRoleBinding grants Vault's ServiceAccount `system:auth-delegator`.
 - The actual TokenRequest test for ESO, requesting audience `vault`, succeeded. A separate `kubectl auth can-i` check reported `no`; the successful direct API test is the functional verification.
-- Vault Kubernetes auth is not yet enabled; the current auth list contains only `token/`.
+- Vault Kubernetes auth is enabled at `kubernetes/` and configured against `https://10.96.0.1:443` using Vault's mounted ServiceAccount token and CA.
 
 ### Configure Vault
 
@@ -246,9 +246,26 @@ exit
 
 The Kubernetes auth configuration deliberately omits `token_reviewer_jwt` and `kubernetes_ca_cert`, so Vault uses its own mounted ServiceAccount token and CA. This requires the Vault ServiceAccount's TokenReview permission. The role is restricted to the ESO ServiceAccount in the `external-secrets` namespace and requires the `vault` audience.
 
+### Verified end-to-end integration (2026-12-10)
+
+The user-provided command output confirmed successful completion:
+
+- Vault Kubernetes auth enabled at `kubernetes/`.
+- Vault Kubernetes auth configured with the in-cluster Kubernetes API endpoint.
+- Vault policy `eso-read` uploaded successfully.
+- Vault Kubernetes auth role `eso-role` created, bound to ServiceAccount `external-secrets` in namespace `external-secrets`, audience `vault`, TTL 1h.
+- Test value written to KV v2 at `secret/eso-demo/smoke-test`.
+- `ClusterSecretStore/vault-backend` reached `Valid`, `Ready=True`.
+- `ExternalSecret/vault-eso-smoke-test` reached `SecretSynced`, `Ready=True`.
+- Kubernetes target Secret `vault-eso-smoke-test` was created in namespace `external-secrets`, type `Opaque`, with one data key.
+
+This verifies the end-to-end path from Vault KV v2 through Vault Kubernetes authentication and ESO synchronization into a Kubernetes Secret. Secret values were not displayed during verification.
+
 Do not use a static Vault token for ESO.
 
 ## Validation
+
+The Vault-to-ESO smoke test is complete and verified as described above. Repeat the following checks when validating the current cluster state.
 
 Vault workload and storage checks:
 
