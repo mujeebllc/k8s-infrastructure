@@ -1,0 +1,43 @@
+# Vault DEV cluster configuration.
+# Chart: hashicorp/vault 0.35.0 (Vault 2.2.2)
+# Single-node integrated Raft deployment with Longhorn persistence.
+# This is not a highly available configuration.
+
+global:
+  enabled: true
+
+injector:
+  enabled: false
+
+server:
+  dataStorage:
+    enabled: true
+    size: 4Gi
+    mountPath: /vault/data
+    storageClass: longhorn
+    accessMode: ReadWriteOnce
+
+  standalone:
+    enabled: false
+
+  ha:
+    enabled: true
+    replicas: 1
+
+    raft:
+      enabled: true
+      setNodeId: true
+      config: |
+        ui = true
+
+        listener "tcp" {
+          tls_disable = 1
+          address = "[::]:8200"
+          cluster_address = "[::]:8201"
+        }
+
+        storage "raft" {
+          path = "/vault/data"
+        }
+
+        service_registration "kubernetes" {}
