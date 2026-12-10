@@ -108,7 +108,7 @@ Inspect the Envoy Proxy Service created by the controller:
 
 ```bash
 kubectl get svc -n envoy-gateway-system \
-  -l gateway.envoyproxy.io/owning-gateway-namespace=envoy-gateway-system, gateway.envoyproxy.io/owning-gateway-name=eg
+  -l gateway.envoyproxy.io/owning-gateway-namespace=envoy-gateway-system,gateway.envoyproxy.io/owning-gateway-name=eg
 ```
 
 The service should be type `LoadBalancer` and receive an address from the MetalLB pool. Do not create a second independent LoadBalancer Service for this Gateway.
