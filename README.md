@@ -88,7 +88,7 @@ apt-cache madison containerd.io
 ## Infrastructure Guides
 
 - [MetalLB for DEV](docs/networking/metallb.md) (deployed and allocation-tested).
-- [Longhorn for DEV](docs/storage/longhorn.md) (configuration committed; deployment pending).
+- [Longhorn for DEV](docs/storage/longhorn.md) (deployed; three nodes Ready/schedulable; PVC persistence across Pod recreation verified).
 
 ## Not Yet Implemented
 
@@ -98,7 +98,7 @@ The current scripts do not:
 - Join worker nodes.
 - Install Calico.
 - Configure MetalLB.
-- Install Longhorn (configuration and guide are committed; node preparation and deployment are pending).
+- Automate Longhorn installation through the node/bootstrap scripts (Longhorn is currently deployed manually using the documented Helm procedure).
 - Install Gateway API or Envoy Gateway.
 - Install cert-manager.
 - Install Vault or External Secrets Operator.
