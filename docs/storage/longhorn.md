@@ -27,7 +27,16 @@ systemctl is-active iscsid
 iscsiadm -V
 ```
 
-Longhorn requires the iSCSI userspace tools and running `iscsid` service. `nfs-common` provides NFSv4 client support for RWX volumes and NFS backup targets.
+Longhorn requires the iSCSI userspace tools and running `iscsid` service. `nfs-common` provides NFSv4 client support for RWX volumes and NFS backup targets. The `dm_crypt` kernel module must be loaded and configured to load at boot. If the nodes do not use device-mapper multipath storage, disable `multipathd` and its socket to avoid Longhorn's multipath detection issue:
+
+```bash
+sudo modprobe dm_crypt
+echo dm_crypt | sudo tee /etc/modules-load.d/longhorn.conf
+sudo systemctl disable --now multipathd.service
+sudo systemctl disable --now multipathd.socket
+```
+
+Do not disable multipath services on hosts that intentionally use multipath storage. Verify `lsmod | grep dm_crypt` and `systemctl is-active multipathd` on every node.
 
 Check the node storage layout before enabling Longhorn disks:
 
@@ -59,7 +68,7 @@ helm upgrade --install longhorn longhorn/longhorn \
   --wait
 ```
 
-If Helm reports that the namespace already exists, continue with the Helm command. Do not uninstall an existing Longhorn release to resolve an installation error.
+The values file includes tolerations for the control-plane `NoSchedule` taint, allowing Longhorn Manager to run on all three DEV nodes. It also sets the Longhorn node taint-toleration setting. This cluster intentionally retains the control-plane taint. For a fresh installation, ensure the previous release and Longhorn CRDs have been cleanly removed before creating the namespace. If an installation fails, inspect and resolve the Helm release state rather than repeatedly interrupting Helm or deleting release secrets.
 
 ## Enable storage on the nodes
 
@@ -79,11 +88,13 @@ If dedicated virtual disks are intended, prepare and mount them consistently on 
 
 ```bash
 kubectl get pods -n longhorn-system -o wide
+kubectl get daemonset longhorn-manager -n longhorn-system
+kubectl get nodes.longhorn.io -n longhorn-system
 kubectl get storageclass
-kubectl get nodes
+kubectl get nodes -L node.longhorn.io/create-default-disk
 ```
 
-Wait until Longhorn manager, CSI, UI, and related components are healthy. Confirm the Longhorn node and disk status in the UI before creating application volumes.
+Wait until Longhorn manager, CSI, UI, and related components are healthy. The manager DaemonSet should be 3/3, and all three `nodes.longhorn.io` resources should be Ready and schedulable with their intended disks. Confirm node and disk status in the UI before creating application volumes.
 
 ## PVC test
 
@@ -128,4 +139,4 @@ The PVC should become `Bound`. Then mount it in a test Pod, write a file, recrea
 
 ## DEV deployment status
 
-**Configuration committed; deployment not yet performed.** Node prerequisites, disk layout, installation, and PVC persistence test remain pending.
+**Configuration committed; fresh deployment pending.** The earlier incomplete installation has been removed. Confirm node prerequisites on all three nodes, then install Longhorn using the pinned chart and corrected values. Installation is not considered complete until all three nodes are Ready/schedulable and the PVC persistence test passes.
