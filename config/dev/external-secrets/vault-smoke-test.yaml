@@ -1,0 +1,18 @@
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: vault-eso-smoke-test
+  namespace: external-secrets
+spec:
+  refreshInterval: 1m
+  secretStoreRef:
+    name: vault-backend
+    kind: ClusterSecretStore
+  target:
+    name: vault-eso-smoke-test
+    creationPolicy: Owner
+  data:
+    - secretKey: message
+      remoteRef:
+        key: eso-demo/smoke-test
+        property: message
