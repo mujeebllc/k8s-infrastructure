@@ -186,7 +186,6 @@ The following non-secret configuration is committed and applied where noted:
 - `config/dev/vault-tokenreview-rbac.yaml`: binds the Vault server ServiceAccount to the built-in `system:auth-delegator` ClusterRole.
 - `config/dev/vault-eso-policy.hcl`: least-privilege read policy limited to `secret/data/eso-demo/*`.
 - `config/dev/external-secrets/vault-clustersecretstore.yaml`: ClusterSecretStore using the internal Vault service, KV v2, Kubernetes auth, and a short-lived token for audience `vault`.
-- `config/dev/external-secrets/vault-smoke-test.yaml`: test ExternalSecret that reads a dummy `message` property from `eso-demo/smoke-test`.
 - `config/dev/external-secrets/tokenrequest-rbac.yaml`: namespaced TokenRequest Role and RoleBinding for ESO.
 
 ### Confirmed configuration and integration (2026-12-10)
@@ -238,9 +237,6 @@ vault write auth/kubernetes/role/eso-role \
   policies=eso-read \
   ttl=1h
 
-vault kv put secret/eso-demo/smoke-test \
-  message="ESO Vault integration successful"
-
 exit
 ~~~
 
@@ -254,18 +250,18 @@ The user-provided command output confirmed successful completion:
 - Vault Kubernetes auth configured with the in-cluster Kubernetes API endpoint.
 - Vault policy `eso-read` uploaded successfully.
 - Vault Kubernetes auth role `eso-role` created, bound to ServiceAccount `external-secrets` in namespace `external-secrets`, audience `vault`, TTL 1h.
-- Test value written to KV v2 at `secret/eso-demo/smoke-test`.
+- At the time of the original verification, a temporary test value was read from KV v2 and synchronized to Kubernetes.
 - `ClusterSecretStore/vault-backend` reached `Valid`, `Ready=True`.
-- `ExternalSecret/vault-eso-smoke-test` reached `SecretSynced`, `Ready=True`.
-- Kubernetes target Secret `vault-eso-smoke-test` was created in namespace `external-secrets`, type `Opaque`, with one data key.
+- The temporary test `ExternalSecret` reached `SecretSynced`, `Ready=True`.
+- Its target Kubernetes Secret was created successfully in namespace `external-secrets`.
 
-This verifies the end-to-end path from Vault KV v2 through Vault Kubernetes authentication and ESO synchronization into a Kubernetes Secret. Secret values were not displayed during verification.
+This verified the end-to-end path from Vault KV v2 through Vault Kubernetes authentication and ESO synchronization into a Kubernetes Secret. The temporary smoke-test ExternalSecret, generated Kubernetes Secret, and Vault test KV entry were subsequently removed. The smoke-test manifest is no longer maintained in this repository. Secret values were not displayed during verification.
 
 Do not use a static Vault token for ESO.
 
 ## Validation
 
-The Vault-to-ESO smoke test is complete and verified as described above. Repeat the following checks when validating the current cluster state.
+The Vault-to-ESO smoke test was completed and its temporary resources were removed. The following checks validate the persistent Vault and ESO components.
 
 Vault workload and storage checks:
 
