@@ -68,7 +68,7 @@ sudo bash scripts/common/04-validate-node.sh
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
-- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault Kubernetes authentication, policy/role, ClusterSecretStore, and secret synchronization remain pending.
+- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault and ESO ServiceAccount identities and internal Vault service endpoints have been inspected. Vault Kubernetes authentication, policy/role, ClusterSecretStore, and secret synchronization remain pending.
 - Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
