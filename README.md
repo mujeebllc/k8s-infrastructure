@@ -68,7 +68,7 @@ sudo bash scripts/common/04-validate-node.sh
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
-- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault and ESO ServiceAccount identities and internal Vault service endpoints have been inspected. Vault Kubernetes authentication, policy/role, ClusterSecretStore, and secret synchronization remain pending.
+- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Non-secret configuration for Vault Kubernetes auth, a least-privilege policy, ClusterSecretStore, and an ExternalSecret smoke test is committed. Applying and validating the Vault auth integration and secret synchronization remain pending.
 - Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
@@ -114,7 +114,7 @@ helm upgrade --install external-secrets \
   --timeout 5m
 ~~~
 
-The DEV deployment was verified on 2026-12-10: all three ESO pods were 1/1 Running with zero restarts, and the ESO CRDs were registered. The additional namespaced TokenRequest Role and RoleBinding required for Vault Kubernetes authentication are defined in [tokenrequest-rbac.yaml](config/dev/external-secrets/tokenrequest-rbac.yaml). See [the Vault and ESO guide](docs/security/vault-eso.md) for application and verification instructions and the remaining Vault integration procedure.
+The DEV deployment was verified on 2026-12-10: all three ESO pods were 1/1 Running with zero restarts, and the ESO CRDs were registered. The additional namespaced TokenRequest Role and RoleBinding are defined in [tokenrequest-rbac.yaml](config/dev/external-secrets/tokenrequest-rbac.yaml). The Vault TokenReview binding, ESO policy, ClusterSecretStore, and smoke-test ExternalSecret are also maintained as configuration under [config/dev](config/dev/). See [the Vault and ESO guide](docs/security/vault-eso.md) for the consolidated application and verification sequence.
 
 ## Bootstrap Scope
 
