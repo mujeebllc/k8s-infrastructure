@@ -63,11 +63,12 @@ sudo bash scripts/common/04-validate-node.sh
 ## Infrastructure Guides and DEV status
 
 - [DEV cluster topology](docs/architecture/cluster-topology.md).
+- [DEV cluster recovery record (2026-12-10)](docs/operations/cluster-recovery-2026-12-10.md): post-outage etcd/API server investigation, observed storage latency, recovery checks, and verified cluster health.
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
 - [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. KV v2, Kubernetes auth, policy/role, and ESO integration remain pending.
-- Argo CD DEV installation configuration: [config/dev/argocd](config/dev/argocd/). Pinned upstream release v3.6.3; apply instructions are below. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
+- Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
 
