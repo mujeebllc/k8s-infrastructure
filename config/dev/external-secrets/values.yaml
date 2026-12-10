@@ -1,0 +1,4 @@
+# External Secrets Operator DEV configuration.
+# Helm chart: external-secrets/external-secrets 2.15.0
+# CRDs are managed by the Helm release.
+installCRDs: true
