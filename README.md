@@ -33,6 +33,14 @@ k8s-infrastructure/
 │   │   ├── external-secrets/
 │   │   └── ...
 │   └── prod/
+│       ├── argocd/
+│       ├── external-secrets/
+│       ├── cluster.env.example
+│       └── nodes.env.example
+├── docs/
+│   └── platform/
+│       ├── dev-to-prod-runbook.md
+│       └── prod-cluster-build.md
 └── scripts/
     ├── common/
     ├── dev/
@@ -63,7 +71,24 @@ sudo bash scripts/common/04-validate-node.sh
 
 ## Environment rollout model
 
-DEV is the reference implementation: infrastructure changes are installed and validated there first. PROD follows the approved DEV architecture and tested procedures, but uses independent cluster resources, addresses, storage, TLS, Vault initialization material, authentication identities, and secret values. DEV success does not by itself constitute production approval. The PROD cluster and its Vault/ESO/Argo CD services are not yet deployed. Follow the [DEV-to-PROD infrastructure rollout guide](docs/platform/dev-to-prod-runbook.md) for prerequisites, ordered installation stages, verification, security separation, and promotion rules.
+DEV is the reference implementation: infrastructure changes are installed and validated there first. PROD follows the approved DEV architecture and tested procedures, but uses independent cluster resources, addresses, storage, TLS, Vault initialization material, authentication identities, and secret values. DEV success does not by itself constitute production approval.
+
+The PROD VM inventory and selected cluster CIDRs are now recorded in `config/prod/`. PROD Kubernetes and platform services remain **not deployed**. Follow the [PROD cluster build guide](docs/platform/prod-cluster-build.md) for the ordered installation procedure and [DEV-to-PROD infrastructure rollout guide](docs/platform/dev-to-prod-runbook.md) for promotion, separation, and acceptance rules.
+
+## Confirmed PROD network plan
+
+| Setting | PROD value |
+|---|---|
+| Control plane | `k8s-prod-master` / `10.11.119.5` |
+| Worker 1 | `k8s-prod-w1` / `10.11.119.6` |
+| Worker 2 | `k8s-prod-w2` / `10.11.119.7` |
+| Node subnet | `10.11.119.0/24` |
+| Gateway | `10.11.119.1` |
+| API endpoint | `10.11.119.5:6443` |
+| Pod CIDR / Calico pool | `172.21.0.0/16` |
+| Service CIDR | `10.112.0.0/12` |
+
+The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and `10.96.0.0/12`). The upstream routed/VPN network overlap review is still required before `kubeadm init`. The PROD MetalLB pool is intentionally not selected; reserve a separate unused range and do not reuse DEV's `10.11.119.8-10.11.119.12` pool.
 
 ## Infrastructure Guides and DEV status
 
@@ -74,6 +99,7 @@ DEV is the reference implementation: infrastructure changes are installed and va
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
 - [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Vault Kubernetes auth, the least-privilege ESO policy/role, and ClusterSecretStore are configured. The end-to-end Vault-to-ESO smoke test was completed and its temporary resources were subsequently removed. See the guide for configuration and verification details.
 - [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
+- [PROD cluster build guide](docs/platform/prod-cluster-build.md): confirmed three-node topology, selected Pod/Service CIDRs, and ordered kubeadm, Calico, MetalLB, Longhorn, Gateway, Vault, ESO, and Argo CD installation procedure. PROD stages remain pending until verified live.
 
 ## Deploy Argo CD in DEV
 
@@ -140,6 +166,7 @@ The containerd installer backs up an existing /etc/containerd/config.toml before
 - KUBERNETES_MINOR_VERSION selects the Kubernetes apt repository.
 - KUBERNETES_PACKAGE_VERSION optionally pins the exact Debian package version for kubelet, kubeadm and kubectl.
 - CONTAINERD_PACKAGE_VERSION optionally pins the exact containerd.io package version.
+- CALICO_VERSION records the Calico release validated in DEV and used as the PROD baseline.
 - Component chart and release versions are recorded in versions.env.
 
 ## Not Yet Implemented
