@@ -30,6 +30,7 @@ k8s-infrastructure/
 ├── config/
 │   ├── dev/
 │   │   ├── argocd/
+│   │   ├── external-secrets/
 │   │   └── ...
 │   └── prod/
 └── scripts/
@@ -67,7 +68,7 @@ sudo bash scripts/common/04-validate-node.sh
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
-- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. KV v2, Kubernetes auth, policy/role, and ESO integration remain pending.
+- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO Helm configuration and repository-based installation command are committed. ESO live readiness and Vault authentication/synchronization remain subject to verification.
 - Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
@@ -94,6 +95,35 @@ kubectl get crd applications.argoproj.io applicationsets.argoproj.io
 ~~~
 
 Do not expose the Argo CD API/UI publicly until its access path and TLS configuration have been deliberately configured. The initial admin credential is stored in the argocd-initial-admin-secret Kubernetes Secret; retrieve it only through a secure local terminal and change it after first login. Never commit it.
+
+## Deploy ESO in DEV
+
+Run from the repository root with the DEV cluster context selected. The chart version is pinned in `versions.env`, and the Helm values are maintained in `config/dev/external-secrets/values.yaml`.
+
+~~~bash
+helm repo add external-secrets https://charts.external-secrets.io
+helm repo update
+
+helm upgrade --install external-secrets \
+  external-secrets/external-secrets \
+  --namespace external-secrets \
+  --create-namespace \
+  --version 2.15.0 \
+  --values config/dev/external-secrets/values.yaml \
+  --wait \
+  --timeout 5m
+~~~
+
+Verify:
+
+~~~bash
+helm status external-secrets -n external-secrets
+kubectl get pods -n external-secrets -o wide
+kubectl get serviceaccounts -n external-secrets
+kubectl get crds | grep external-secrets
+~~~
+
+This installs the ESO controller and CRDs. Vault Kubernetes authentication, its least-privilege policy and role, the ClusterSecretStore, and an ExternalSecret test are separate steps documented in [the Vault and ESO guide](docs/security/vault-eso.md).
 
 ## Bootstrap Scope
 
