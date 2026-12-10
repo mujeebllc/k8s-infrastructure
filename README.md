@@ -68,7 +68,7 @@ sudo bash scripts/common/04-validate-node.sh
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
-- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Non-secret configuration for Vault Kubernetes auth, a least-privilege policy, ClusterSecretStore, and an ExternalSecret smoke test is committed. Applying and validating the Vault auth integration and secret synchronization remain pending.
+- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Vault Kubernetes auth, the least-privilege ESO policy/role, ClusterSecretStore, and ExternalSecret smoke test are applied and verified. The ClusterSecretStore is Valid/Ready, the ExternalSecret is SecretSynced/Ready, and the target Kubernetes Secret exists. See the guide for configuration and verification details.
 - Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
@@ -145,7 +145,7 @@ The current scripts do not:
 - Initialize or join Kubernetes nodes.
 - Install Calico, MetalLB, Longhorn, Envoy Gateway, Vault, ESO, or Argo CD automatically as part of node bootstrap.
 - Configure Gateway API routes for application workloads.
-- Configure Vault Kubernetes auth, ESO policy/role, ClusterSecretStore, or ESO synchronization.
+- Automate Vault Kubernetes auth, ESO policy/role, ClusterSecretStore, or ESO synchronization as part of node bootstrap. These are separate infrastructure stages documented in the Vault/ESO guide.
 - Install cert-manager.
 - Deploy monitoring and logging.
 
