@@ -114,7 +114,7 @@ helm upgrade --install external-secrets \
   --timeout 5m
 ~~~
 
-The DEV deployment was verified on 2026-12-10: all three ESO pods were 1/1 Running with zero restarts, and the ESO CRDs were registered. See [the Vault and ESO guide](docs/security/vault-eso.md) for the observed pod details and the remaining Vault integration procedure.
+The DEV deployment was verified on 2026-12-10: all three ESO pods were 1/1 Running with zero restarts, and the ESO CRDs were registered. The additional namespaced TokenRequest Role and RoleBinding required for Vault Kubernetes authentication are defined in [tokenrequest-rbac.yaml](config/dev/external-secrets/tokenrequest-rbac.yaml). See [the Vault and ESO guide](docs/security/vault-eso.md) for application and verification instructions and the remaining Vault integration procedure.
 
 ## Bootstrap Scope
 
