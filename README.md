@@ -88,7 +88,8 @@ apt-cache madison containerd.io
 ## Infrastructure Guides
 
 - [MetalLB for DEV](docs/networking/metallb.md) (deployed and allocation-tested).
-- [Longhorn for DEV](docs/storage/longhorn.md) (deployed; three nodes Ready/schedulable; PVC persistence across Pod recreation verified).\n- [Envoy Gateway for DEV](docs/networking/envoy-gateway.md) (installation procedure pinned; deployment pending).
+- [Longhorn for DEV](docs/storage/longhorn.md) (deployed; three nodes Ready/schedulable; PVC persistence across Pod recreation verified).
+- [Envoy Gateway for DEV](docs/networking/envoy-gateway.md) (installation procedure pinned; deployment pending).
 
 ## Not Yet Implemented
 
