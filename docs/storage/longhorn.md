@@ -61,11 +61,12 @@ helm repo update
 kubectl create namespace longhorn-system
 
 source versions.env
-helm upgrade --install longhorn longhorn/longhorn \
+helm install longhorn longhorn/longhorn \
   --namespace longhorn-system \
   --version "${LONGHORN_CHART_VERSION}" \
   --values config/dev/longhorn-values.yaml \
-  --wait
+  --wait \
+  --timeout 15m
 ```
 
 The values file includes tolerations for the control-plane `NoSchedule` taint, allowing Longhorn Manager to run on all three DEV nodes. It also sets the Longhorn node taint-toleration setting. This cluster intentionally retains the control-plane taint. For a fresh installation, ensure the previous release and Longhorn CRDs have been cleanly removed before creating the namespace. If an installation fails, inspect and resolve the Helm release state rather than repeatedly interrupting Helm or deleting release secrets.
