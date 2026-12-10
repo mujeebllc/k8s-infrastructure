@@ -41,6 +41,11 @@ Vault is the source of truth. ESO will use a dedicated policy and Kubernetes aut
 | ESO namespace | external-secrets |
 | ESO release | external-secrets |
 | ESO CRDs | Managed by the Helm release (installCRDs: true) |
+| ESO controller ServiceAccount | `external-secrets` in namespace `external-secrets` |
+| ESO supporting ServiceAccounts | `external-secrets-cert-controller`, `external-secrets-webhook` |
+| Vault server ServiceAccount | `vault` in namespace `vault` |
+| Vault service | `vault.vault.svc` (ClusterIP, port 8200) |
+| Vault active service | `vault-active.vault.svc` (ClusterIP, port 8200) |
 
 Vault is a single-node DEV deployment, not a highly available Raft cluster. A single Raft member has no quorum redundancy. Longhorn persistence does not replace Vault snapshots or off-cluster backups.
 
@@ -112,7 +117,7 @@ The user-provided cluster output confirmed these three ESO workloads were all `1
 
 The output also confirmed the ESO CRDs were registered, including `externalsecrets.external-secrets.io`, `clustersecretstores.external-secrets.io`, and `clusterexternalsecrets.external-secrets.io`, along with generator CRDs.
 
-The supplied output did not include Helm release status or ServiceAccount details; those are not asserted here.
+The subsequent ServiceAccount and service inspection confirmed the ESO controller ServiceAccount is `external-secrets`, the Vault server ServiceAccount is `vault`, and the Vault services `vault` and `vault-active` are internal ClusterIP services on port 8200. The ESO controller, certificate controller, and webhook Deployments were each reported 1/1 available. Helm release status was not included in the supplied output.
 
 ### Verify ESO
 
