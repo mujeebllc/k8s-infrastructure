@@ -89,7 +89,7 @@ apt-cache madison containerd.io
 
 - [MetalLB for DEV](docs/networking/metallb.md) (deployed and allocation-tested).
 - [Longhorn for DEV](docs/storage/longhorn.md) (deployed; three nodes Ready/schedulable; PVC persistence across Pod recreation verified).
-- [Envoy Gateway for DEV](docs/networking/envoy-gateway.md) (installation procedure pinned; deployment pending).
+- [Envoy Gateway for DEV](docs/networking/envoy-gateway.md) (controller installed; Gateway and HTTP routing configuration pending).
 
 ## Not Yet Implemented
 
@@ -100,7 +100,7 @@ The current scripts do not:
 - Install Calico.
 - Configure MetalLB.
 - Automate Longhorn installation through the node/bootstrap scripts (Longhorn is currently deployed manually using the documented Helm procedure).
-- Complete Envoy Gateway deployment and configure Gateway API routing (documented; deployment pending).
+- Configure the Envoy GatewayClass, Gateway and HTTPRoutes; controller installation is complete.
 - Install cert-manager.
 - Install Vault or External Secrets Operator.
 - Install Argo CD.
