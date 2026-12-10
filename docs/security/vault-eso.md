@@ -98,9 +98,23 @@ helm upgrade --install external-secrets \
   --timeout 5m
 ~~~
 
-This command is safe to use as an install-or-reconcile operation for the named Helm release. It does not configure Vault authentication or create any ExternalSecret resources.
+This command is safe to use as an install-or-reconcile operation for the named Helm release. It installs the ESO controller and its chart-managed CRDs. It does not configure Vault authentication or create any ExternalSecret resources.
 
-Verify the installation:
+### Verified deployment state (2026-12-10)
+
+The user-provided cluster output confirmed these three ESO workloads were all `1/1 Running`, with zero restarts:
+
+| Pod | Node | Pod IP |
+|---|---|---|
+| external-secrets-68c5b95f44-z55nt | k8s-dev-w1 | 172.20.24.118 |
+| external-secrets-cert-controller-5c986cfd69-bwcdr | k8s-dev-w2 | 172.20.241.247 |
+| external-secrets-webhook-74f5789fdc-96f7k | k8s-dev-w1 | 172.20.24.117 |
+
+The output also confirmed the ESO CRDs were registered, including `externalsecrets.external-secrets.io`, `clustersecretstores.external-secrets.io`, and `clusterexternalsecrets.external-secrets.io`, along with generator CRDs.
+
+The supplied output did not include Helm release status or ServiceAccount details; those are not asserted here.
+
+### Verify ESO
 
 ~~~bash
 helm status external-secrets -n external-secrets
@@ -109,8 +123,6 @@ kubectl get pods -n external-secrets -o wide
 kubectl get serviceaccounts -n external-secrets
 kubectl get crds | grep external-secrets
 ~~~
-
-The deployment's live status must be recorded only after these checks have been run successfully. Do not infer readiness merely because the Helm command was issued.
 
 ## Vault initialization and unseal
 
@@ -178,7 +190,7 @@ Previously observed Vault state after initialization and unseal:
 - Vault status: initialized and unsealed.
 - Raft: one active server.
 
-The PVC was attached to `k8s-dev-w2` at the time of validation. This is an observed placement, not a scheduling guarantee. ESO deployment readiness is pending live verification.
+The PVC was attached to `k8s-dev-w2` at the time of validation. This is an observed placement, not a scheduling guarantee.
 
 ## Operational and security notes
 
