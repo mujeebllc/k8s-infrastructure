@@ -82,18 +82,18 @@ As of 2026-12-10:
 
 See [Vault and ESO for DEV](../security/vault-eso.md) and [Argo CD for DEV](./argocd.md) for exact DEV settings and commands.
 
-### PROD: planned, not deployed
+### PROD: network and VM inventory recorded; cluster not deployed
 
-The PROD configuration directory currently contains only environment placeholder files. No PROD cluster, Vault, ESO, ClusterSecretStore, or Argo CD installation is claimed by this guide. Replace placeholders with reviewed production values before applying commands.
+The three PROD VMs and node addresses are now recorded: `k8s-prod-master` (`10.11.119.5`), `k8s-prod-w1` (`10.11.119.6`), and `k8s-prod-w2` (`10.11.119.7`). The node subnet is `10.11.119.0/24` with gateway `10.11.119.1`. The selected PROD Pod CIDR is `172.21.0.0/16` and Service CIDR is `10.112.0.0/12`. These values are recorded in `config/prod/cluster.env.example` and `config/prod/nodes.env.example`. The upstream LAN/VPN/routed-network overlap review is still required before `kubeadm init`. The PROD MetalLB address pool remains unselected pending an explicit unused-range reservation. No PROD Kubernetes cluster, Vault, ESO, ClusterSecretStore, or Argo CD installation is claimed.
 
 ## 5. Production prerequisites
 
 Complete these decisions before installing cluster services:
 
-1. Provision PROD control-plane and worker VMs. Decide control-plane topology and failure domains. For control-plane availability, use an appropriate multi-control-plane design with a stable API endpoint and a deliberately selected etcd topology.
-2. Define node hostnames, static IPs, gateway, DNS, NTP, routing, firewall rules, and MTU.
-3. Select PROD Pod CIDR and Service CIDR. Confirm they do not overlap with node networks, VPNs, data-centre networks, or connected environments.
-4. Reserve a PROD-only MetalLB pool. Do not reuse DEV's 10.11.119.8-10.11.119.12 pool.
+1. The existing PROD VM topology is one control-plane and two workers. The confirmed hostnames/IPs are `k8s-prod-master` (`10.11.119.5`), `k8s-prod-w1` (`10.11.119.6`), and `k8s-prod-w2` (`10.11.119.7`). This is a single-control-plane design, not control-plane HA.
+2. The confirmed node subnet is `10.11.119.0/24` with gateway `10.11.119.1`. Confirm DNS, NTP, routing, firewall rules, and MTU on all three nodes.
+3. The selected PROD Pod CIDR is `172.21.0.0/16` and Service CIDR is `10.112.0.0/12`. Confirm they do not overlap with any additional LAN, VPN, data-centre, remote-site, or routed networks before initialization.
+4. Reserve a PROD-only MetalLB pool on the node subnet. Do not reuse DEV's `10.11.119.8-10.11.119.12` pool; the PROD pool is not yet selected.
 5. Size Longhorn disks and replicas for expected workloads. Confirm dedicated disk paths, capacity, replica placement, failure domains, and backup target. Do not assume the DEV root-disk layout is suitable.
 6. Choose PROD DNS names, certificate issuer, TLS trust chain, and Gateway exposure. Production Vault and Argo CD endpoints must use TLS. Keep Vault private to required network paths.
 7. Design Vault availability and recovery. A single Raft node has no quorum redundancy. Use a supported multi-node Raft topology (commonly three or five voting nodes, according to availability requirements), reliable persistent storage, documented unseal/auto-unseal operations, audit devices, encrypted off-cluster snapshots, and tested restore procedures.
@@ -108,9 +108,8 @@ Keep each stage independently verifiable. Record actual results before moving fo
 
 ### Stage 1: Prepare PROD node configuration
 
-1. Fill in config/prod/cluster.env.example in a production-specific working copy or create approved non-secret PROD configuration files.
-2. Fill in config/prod/nodes.env.example with actual PROD hostnames and static IPs.
-3. Review CIDRs and address pools for overlap.
+1. Review the confirmed values in `config/prod/cluster.env.example` and `config/prod/nodes.env.example`.
+2. Confirm the selected Pod/Service CIDRs against all routed/VPN networks and reserve a distinct MetalLB pool before applying any load-balancer configuration.
 4. Run the node bootstrap on each PROD VM using the PROD-specific script and configuration. Do not run DEV commands against PROD nodes.
 5. Verify host prerequisites, containerd CRI, kernel modules, swap state, DNS, time synchronization, and node-to-node connectivity.
 
@@ -218,7 +217,11 @@ kubectl --context <PROD_CONTEXT> get nodes
 
 Replace placeholders only with values confirmed for the target environment. Never run commands with unresolved placeholders.
 
-## 9. Repository truth policy
+## 9. PROD build procedure
+
+Use [the detailed PROD cluster build guide](prod-cluster-build.md) for the confirmed node inventory and ordered installation commands for kubeadm, Calico, MetalLB, Longhorn, Gateway API/Envoy Gateway, Vault, ESO, and Argo CD. PROD remains marked planned until each stage has been run and verified.
+
+## 10. Repository truth policy
 
 - DEV sections record observed and verified DEV state.
 - PROD sections remain marked planned until commands have actually been run and output verified.
