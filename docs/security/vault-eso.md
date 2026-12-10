@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Vault provides centralized secret storage for the DEV cluster. External Secrets Operator (ESO) will later authenticate to Vault using Kubernetes workload identity and synchronize only explicitly permitted secret paths into Kubernetes Secrets.
+Vault provides centralized secret storage for the DEV cluster. External Secrets Operator (ESO) authenticates to Vault using Kubernetes workload identity and synchronizes only explicitly permitted secret paths into Kubernetes Secrets.
 
 Intended flow:
 
@@ -25,25 +25,28 @@ Vault is the source of truth. ESO will use a dedicated policy and Kubernetes aut
 
 ## DEV design
 
-| Component | Implemented configuration |
+| Component | Configuration |
 |---|---|
 | Kubernetes | DEV cluster, v1.37.4 |
 | Helm chart | HashiCorp Vault 0.35.0 |
 | Vault server | 2.2.2 |
-| Namespace | vault |
-| Deployment mode | Integrated Raft, one server replica |
+| Vault namespace | vault |
+| Vault deployment mode | Integrated Raft, one server replica |
 | Raft storage | Longhorn PVC, 4Gi, mounted at /vault/data |
 | Vault service | Internal Kubernetes service |
-| Listener | HTTP on port 8200 inside the DEV cluster (tls_disable = 1) |
-| UI | Enabled |
-| Injector | Disabled |
-| Vault state | Initialized and unsealed; single active Raft node |
+| Vault listener | HTTP on port 8200 inside the DEV cluster (tls_disable = 1) |
+| Vault UI | Enabled |
+| Vault injector | Disabled |
+| ESO Helm chart | external-secrets/external-secrets 2.15.0 |
+| ESO namespace | external-secrets |
+| ESO release | external-secrets |
+| ESO CRDs | Managed by the Helm release (installCRDs: true) |
 
-This is a single-node DEV deployment, not a highly available Raft cluster. A single Raft member has no quorum redundancy. Longhorn persistence does not replace Vault snapshots or off-cluster backups.
+Vault is a single-node DEV deployment, not a highly available Raft cluster. A single Raft member has no quorum redundancy. Longhorn persistence does not replace Vault snapshots or off-cluster backups.
 
-## Helm configuration
+## Vault Helm configuration
 
-The committed Helm values are in config/dev/vault-values.yaml. The important settings are:
+The committed Vault Helm values are in `config/dev/vault-values.yaml`. The important settings are:
 
 - Raft storage enabled with one replica.
 - Longhorn-backed 4Gi data volume.
@@ -53,9 +56,9 @@ The committed Helm values are in config/dev/vault-values.yaml. The important set
 
 The listener is not configured for TLS. Keep Vault internal to the cluster and do not expose it through MetalLB, Envoy Gateway, NodePort, or public DNS. Before any production use or exposure outside the trusted cluster network, implement TLS and review network policies, audit logging, backups, and recovery.
 
-## Installation reference
+### Install Vault
 
-The Vault Helm release was installed in namespace vault using chart version 0.35.0 and the committed values file:
+The Vault Helm release was installed in namespace `vault` using chart version `0.35.0` and the committed values file:
 
 ~~~bash
 helm repo add hashicorp https://helm.releases.hashicorp.com
@@ -63,15 +66,53 @@ helm repo update
 
 kubectl create namespace vault
 
-helm install vault hashicorp/vault \
+helm upgrade --install vault hashicorp/vault \
   --namespace vault \
   --version 0.35.0 \
   --values config/dev/vault-values.yaml
 ~~~
 
-Do not rerun the install command against the existing release. Use helm status vault -n vault and helm get values vault -n vault to inspect it.
+Do not rerun an install blindly against an existing release. Use `helm status vault -n vault` and `helm get values vault -n vault` to inspect it first.
 
-## Initialization and unseal
+## External Secrets Operator configuration
+
+The committed ESO Helm values are in `config/dev/external-secrets/values.yaml`. The chart version is pinned in `versions.env` as `EXTERNAL_SECRETS_CHART_VERSION="2.15.0"`.
+
+The values explicitly enable Helm-managed CRDs. Other chart settings retain the chart defaults. The controller's generated ServiceAccount and RBAC are created by the chart; Kubernetes auth will later use a ServiceAccount token requested for the Vault audience.
+
+### Install or reconcile ESO
+
+Run from the repository root with the DEV cluster context selected:
+
+~~~bash
+helm repo add external-secrets https://charts.external-secrets.io
+helm repo update
+
+helm upgrade --install external-secrets \
+  external-secrets/external-secrets \
+  --namespace external-secrets \
+  --create-namespace \
+  --version 2.15.0 \
+  --values config/dev/external-secrets/values.yaml \
+  --wait \
+  --timeout 5m
+~~~
+
+This command is safe to use as an install-or-reconcile operation for the named Helm release. It does not configure Vault authentication or create any ExternalSecret resources.
+
+Verify the installation:
+
+~~~bash
+helm status external-secrets -n external-secrets
+helm list -n external-secrets
+kubectl get pods -n external-secrets -o wide
+kubectl get serviceaccounts -n external-secrets
+kubectl get crds | grep external-secrets
+~~~
+
+The deployment's live status must be recorded only after these checks have been run successfully. Do not infer readiness merely because the Helm command was issued.
+
+## Vault initialization and unseal
 
 Vault was initialized on 2026-12-10 using Shamir key shares:
 
@@ -91,11 +132,27 @@ The Vault server was subsequently unsealed using the required key shares. The ob
 - Storage: integrated Raft
 - HA mode: active on the single Raft member
 
-Never rerun vault operator init on this initialized server. Never commit or paste initialization output, unseal keys, administrative tokens, generated credentials, or Kubernetes Secret values.
+Never rerun `vault operator init` on this initialized server. Never commit or paste initialization output, unseal keys, administrative tokens, generated credentials, or Kubernetes Secret values.
+
+## Vault and ESO integration sequence
+
+The following work remains separate from installing the ESO controller:
+
+1. Verify that the KV v2 secrets engine is enabled at `secret/`.
+2. Inspect the Vault pod's actual ServiceAccount and the in-cluster Vault service.
+3. Grant the Vault server ServiceAccount the minimum TokenReview permission required for Kubernetes auth.
+4. Enable Vault Kubernetes authentication and configure it to use the in-cluster Kubernetes API and Vault server ServiceAccount identity for TokenReview.
+5. Create a least-privilege Vault policy for the intended application secret paths.
+6. Create a Vault Kubernetes auth role bound to the ESO ServiceAccount in namespace `external-secrets`, with the Vault audience.
+7. Configure a `ClusterSecretStore` for the internal Vault service.
+8. Create a test KV v2 secret and `ExternalSecret`; verify synchronization without printing secret values.
+9. Document and test a Vault Raft snapshot and restore procedure.
+
+Do not mark these steps complete until their commands and validation succeed. Do not use a static Vault token for ESO.
 
 ## Validation
 
-The following checks were used to inspect the Vault workload and storage:
+Vault workload and storage checks:
 
 ~~~bash
 kubectl get pods -n vault -o wide
@@ -104,7 +161,16 @@ kubectl get svc -n vault
 kubectl exec -n vault vault-0 -- vault status
 ~~~
 
-Observed deployment state after initialization and unseal:
+ESO checks:
+
+~~~bash
+helm status external-secrets -n external-secrets
+kubectl get pods -n external-secrets -o wide
+kubectl get serviceaccounts -n external-secrets
+kubectl get crds | grep external-secrets
+~~~
+
+Previously observed Vault state after initialization and unseal:
 
 - vault-0: 1/1 Running.
 - Vault PVC: Bound, 4Gi, Longhorn storage class.
@@ -112,23 +178,7 @@ Observed deployment state after initialization and unseal:
 - Vault status: initialized and unsealed.
 - Raft: one active server.
 
-The PVC was attached to k8s-dev-w2 at the time of validation. This is an observed placement, not a scheduling guarantee.
-
-## Remaining Vault and ESO work
-
-The Vault server is installed, initialized, and unsealed. The following integration steps are not yet recorded as completed:
-
-1. Enable the KV v2 secrets engine at secret/.
-2. Enable Vault Kubernetes authentication.
-3. Configure the Kubernetes auth method to validate the ESO ServiceAccount identity.
-4. Create a least-privilege Vault policy for the intended application secret paths.
-5. Create a Vault Kubernetes auth role bound to the ESO ServiceAccount and namespace.
-6. Install ESO and its CRDs.
-7. Configure a ClusterSecretStore for the internal Vault service.
-8. Create a test secret and ExternalSecret; verify synchronization without printing secret values.
-9. Document a Vault Raft snapshot and restore procedure.
-
-Do not mark these steps complete until their commands and validation succeed.
+The PVC was attached to `k8s-dev-w2` at the time of validation. This is an observed placement, not a scheduling guarantee. ESO deployment readiness is pending live verification.
 
 ## Operational and security notes
 
