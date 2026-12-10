@@ -1,0 +1,29 @@
+# Longhorn PROD values baseline copied from the DEV topology.
+# Do not apply until /var/lib/longhorn is confirmed as the intended persistent
+# data path with sufficient capacity on each PROD node.
+# Review replica count, disk layout, backup target, and scheduling before install.
+
+persistence:
+  createStorageClass: true
+  defaultClass: true
+  defaultClassReplicaCount: 3
+  defaultFsType: ext4
+  reclaimPolicy: Delete
+  volumeBindingMode: Immediate
+
+global:
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+longhornManager:
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
+defaultSettings:
+  defaultDataPath: /var/lib/longhorn/
+  createDefaultDiskLabeledNodes: true
+  taintToleration: "node-role.kubernetes.io/control-plane:NoSchedule"
