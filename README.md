@@ -68,7 +68,7 @@ sudo bash scripts/common/04-validate-node.sh
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
-- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO Helm configuration and repository-based installation command are committed. ESO live readiness and Vault authentication/synchronization remain subject to verification.
+- [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault Kubernetes authentication, policy/role, ClusterSecretStore, and secret synchronization remain pending.
 - Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
@@ -114,16 +114,7 @@ helm upgrade --install external-secrets \
   --timeout 5m
 ~~~
 
-Verify:
-
-~~~bash
-helm status external-secrets -n external-secrets
-kubectl get pods -n external-secrets -o wide
-kubectl get serviceaccounts -n external-secrets
-kubectl get crds | grep external-secrets
-~~~
-
-This installs the ESO controller and CRDs. Vault Kubernetes authentication, its least-privilege policy and role, the ClusterSecretStore, and an ExternalSecret test are separate steps documented in [the Vault and ESO guide](docs/security/vault-eso.md).
+The DEV deployment was verified on 2026-12-10: all three ESO pods were 1/1 Running with zero restarts, and the ESO CRDs were registered. See [the Vault and ESO guide](docs/security/vault-eso.md) for the observed pod details and the remaining Vault integration procedure.
 
 ## Bootstrap Scope
 
@@ -154,7 +145,7 @@ The current scripts do not:
 - Initialize or join Kubernetes nodes.
 - Install Calico, MetalLB, Longhorn, Envoy Gateway, Vault, ESO, or Argo CD automatically as part of node bootstrap.
 - Configure Gateway API routes for application workloads.
-- Configure Vault KV v2, Kubernetes auth, ESO policy/role, or ESO synchronization.
+- Configure Vault Kubernetes auth, ESO policy/role, ClusterSecretStore, or ESO synchronization.
 - Install cert-manager.
 - Deploy monitoring and logging.
 
