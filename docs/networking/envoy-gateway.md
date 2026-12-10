@@ -121,17 +121,9 @@ The proxy Service should be type `LoadBalancer` and receive an address from the 
 
 ## HTTP routing validation
 
-A test NGINX application was deployed in namespace `envoy-test`, with a ClusterIP Service named `nginx` and an `HTTPRoute` named `nginx`. The route references Gateway `eg` in namespace `envoy-gateway-system` and forwards requests to Service `nginx` on port 80.
+For validation, a temporary NGINX application was deployed in namespace `envoy-test`, with a ClusterIP Service named `nginx` and an `HTTPRoute` named `nginx`. The route referenced Gateway `eg` in namespace `envoy-gateway-system` and forwarded requests to Service `nginx` on port 80. After successful internal and external tests, the entire `envoy-test` namespace was deleted. The NGINX backend and test HTTPRoute are no longer present.
 
-Inspect the route and backend:
-
-```bash
-kubectl get httproute nginx -n envoy-test
-kubectl describe httproute nginx -n envoy-test
-kubectl get pods,svc -n envoy-test
-```
-
-The HTTPRoute should report `Accepted=True` and `ResolvedRefs=True`. The Gateway listener should show one attached route while this test route exists.
+The route reported `Accepted=True` and `ResolvedRefs=True` during the test. The Gateway listener had one attached route while the test route existed. The test namespace has since been removed, so these commands are historical validation commands and should not be expected to return resources now.
 
 Test from the Kubernetes cluster/node environment:
 
@@ -157,7 +149,7 @@ Both internal and external HTTP requests returned the NGINX welcome page success
 - Gateway listener is programmed and its references are resolved.
 - Envoy Proxy Deployment is Available (1/1); its Pod is Ready (2/2).
 - MetalLB assigned external IP `10.11.119.8` to the Envoy Proxy LoadBalancer Service.
-- Test HTTPRoute successfully routes to the NGINX backend.
+- Test HTTPRoute successfully routed to the NGINX backend; the temporary test namespace and route have since been deleted.
 - HTTP access was verified from both the cluster/node environment and an external Windows PowerShell client.
 
 ## Operational notes
@@ -167,8 +159,8 @@ Both internal and external HTTP requests returned the NGINX welcome page success
 - HTTP is used for the initial routing test. TLS termination will be configured in a later stage after cert-manager is deployed.
 - Keep the Envoy Gateway chart version pinned in `versions.env`; do not use the moving `latest` chart.
 - Production deployment is out of scope for this DEV stage.
-- The NGINX workload in `envoy-test` is a validation backend, not a production application.
+- The temporary NGINX workload in `envoy-test` was only a validation backend and has been removed. No application HTTPRoute is currently attached.
 
 ## DEV deployment status
 
-**Deployed and end-to-end HTTP validated on 2026-12-10.** Envoy Gateway 1.10.0 is installed, GatewayClass and Gateway are accepted, the Gateway is programmed, and its Envoy Proxy data plane is healthy. MetalLB assigned `10.11.119.8`. An NGINX test backend was reached successfully through the HTTPRoute from both an internal client and an external Windows PowerShell client. TLS termination and production application routes are not yet configured.
+**Deployed and end-to-end HTTP validated on 2026-12-10.** Envoy Gateway 1.10.0 is installed, GatewayClass and Gateway are accepted, the Gateway is programmed, and its Envoy Proxy data plane is healthy. MetalLB assigned `10.11.119.8`. An NGINX test backend was reached successfully through the HTTPRoute from both an internal client and an external Windows PowerShell client. The temporary `envoy-test` namespace was then deleted. The Gateway and Envoy data plane remain deployed; no application HTTPRoute is currently attached. TLS termination and production application routes are not yet configured.
