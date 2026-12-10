@@ -69,7 +69,7 @@ sudo bash scripts/common/04-validate-node.sh
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
 - [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Vault Kubernetes auth, the least-privilege ESO policy/role, and ClusterSecretStore are configured. The end-to-end Vault-to-ESO smoke test was completed and its temporary resources were subsequently removed. See the guide for configuration and verification details.
-- Argo CD DEV installation: deployed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Argo CD pods were verified Running and Ready on 2026-12-10. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
+- [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 
 ## Deploy Argo CD in DEV
 
@@ -94,7 +94,7 @@ kubectl get svc -n argocd
 kubectl get crd applications.argoproj.io applicationsets.argoproj.io
 ~~~
 
-Do not expose the Argo CD API/UI publicly until its access path and TLS configuration have been deliberately configured. The initial admin credential is stored in the argocd-initial-admin-secret Kubernetes Secret; retrieve it only through a secure local terminal and change it after first login. Never commit it.
+Do not expose the Argo CD API/UI publicly until its access path and TLS configuration have been deliberately configured. The initial admin credential is stored in the argocd-initial-admin-secret Kubernetes Secret; retrieve it only through a secure local terminal and change it after first login. The initial password has been changed in DEV. Never commit either password.
 
 ## Deploy ESO in DEV
 
