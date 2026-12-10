@@ -36,9 +36,13 @@ Envoy Gateway is the control plane that watches Gateway API resources and config
 | Kubernetes | 1.37.4 |
 | Cluster network | 10.11.119.0/24 |
 | MetalLB pool | 10.11.119.8-10.11.119.12 |
-| Namespace | `envoy-gateway-system` |
-| Envoy Gateway chart | 1.10.0 |
+| Gateway namespace | `envoy-gateway-system` |
+| Envoy Gateway Helm release | `eg` |
+| Envoy Gateway chart/app version | 1.10.0 |
+| GatewayClass | `eg` |
+| Gateway | `eg` |
 | Gateway API | 1.6.1 (installed by the chart) |
+| Gateway external IP | `10.11.119.8` |
 
 Envoy Gateway 1.10.0 lists Kubernetes 1.37 as a tested version in its compatibility matrix.
 
@@ -83,7 +87,7 @@ kubectl get gatewayclass
 
 ## Create the DEV Gateway
 
-The initial Gateway API resources are committed at `config/dev/envoy-gateway.yaml`. They define:
+The Gateway API resources are committed at `config/dev/envoy-gateway.yaml`. They define:
 
 - A cluster-scoped `GatewayClass` named `eg`, handled by Envoy Gateway.
 - A Gateway named `eg` in `envoy-gateway-system`.
@@ -96,41 +100,65 @@ Apply the resources:
 kubectl apply -f config/dev/envoy-gateway.yaml
 ```
 
-Wait for the GatewayClass and Gateway to be accepted/programmed:
+Verify GatewayClass and Gateway status:
 
 ```bash
 kubectl get gatewayclass eg
 kubectl get gateway eg -n envoy-gateway-system -o yaml
-kubectl get gateway eg -n envoy-gateway-system -w
 ```
 
-Inspect the Envoy Proxy Service created by the controller:
+A successful Gateway reports `Accepted=True` and `Programmed=True`. The Envoy Proxy data-plane workload is created by Envoy Gateway.
+
+Inspect the Envoy Proxy Service:
 
 ```bash
-kubectl get svc -n envoy-gateway-system \
-  -l gateway.envoyproxy.io/owning-gateway-namespace=envoy-gateway-system,gateway.envoyproxy.io/owning-gateway-name=eg
+kubectl get svc -n envoy-gateway-system
+kubectl get pods -n envoy-gateway-system -o wide
+kubectl get endpointslices -n envoy-gateway-system
 ```
 
-The service should be type `LoadBalancer` and receive an address from the MetalLB pool. Do not create a second independent LoadBalancer Service for this Gateway.
+The proxy Service should be type `LoadBalancer` and receive an address from the MetalLB pool. Do not create a second independent LoadBalancer Service for this Gateway.
 
-After the Gateway is Programmed and has an external address:
+## HTTP routing validation
 
-1. Deploy a temporary test application and Service.
-2. Create an `HTTPRoute` in the application's namespace with `parentRefs` pointing to Gateway `eg` in `envoy-gateway-system`.
-3. Test routing from a client on the node network.
-4. Remove the temporary application and route, but retain the Gateway infrastructure.
+A test NGINX application was deployed in namespace `envoy-test`, with a ClusterIP Service named `nginx` and an `HTTPRoute` named `nginx`. The route references Gateway `eg` in namespace `envoy-gateway-system` and forwards requests to Service `nginx` on port 80.
 
-## Validation criteria
+Inspect the route and backend:
 
-- Envoy Gateway controller Deployment is Available.
-- Gateway API CRDs are installed.
-- A GatewayClass is accepted.
-- A Gateway becomes Programmed.
-- The Envoy Proxy Service receives an address from the DEV MetalLB pool.
-- An HTTPRoute is Accepted and successfully routes a request to its backend Service.
-- The route is reachable from a client on the node network.
+```bash
+kubectl get httproute nginx -n envoy-test
+kubectl describe httproute nginx -n envoy-test
+kubectl get pods,svc -n envoy-test
+```
 
-Controller readiness alone does not prove that external ingress traffic works.
+The HTTPRoute should report `Accepted=True` and `ResolvedRefs=True`. The Gateway listener should show one attached route while this test route exists.
+
+Test from the Kubernetes cluster/node environment:
+
+```bash
+curl -i http://10.11.119.8/
+```
+
+Test from an external client on the node network. For Windows PowerShell:
+
+```powershell
+curl.exe -i http://10.11.119.8/
+```
+
+Both internal and external HTTP requests returned the NGINX welcome page successfully. This validates the complete path from the client through the MetalLB address and Envoy Proxy to the backend Service and Pod.
+
+## Validation results
+
+- Envoy Gateway Helm release `eg`, chart/app version 1.10.0, is deployed.
+- Envoy Gateway controller Deployment is Available (1/1).
+- Gateway API `Gateway` and `HTTPRoute` CRDs are installed.
+- GatewayClass `eg` reports `Accepted=True`.
+- Gateway `eg` reports `Accepted=True` and `Programmed=True`.
+- Gateway listener is programmed and its references are resolved.
+- Envoy Proxy Deployment is Available (1/1); its Pod is Ready (2/2).
+- MetalLB assigned external IP `10.11.119.8` to the Envoy Proxy LoadBalancer Service.
+- Test HTTPRoute successfully routes to the NGINX backend.
+- HTTP access was verified from both the cluster/node environment and an external Windows PowerShell client.
 
 ## Operational notes
 
@@ -139,7 +167,8 @@ Controller readiness alone does not prove that external ingress traffic works.
 - HTTP is used for the initial routing test. TLS termination will be configured in a later stage after cert-manager is deployed.
 - Keep the Envoy Gateway chart version pinned in `versions.env`; do not use the moving `latest` chart.
 - Production deployment is out of scope for this DEV stage.
+- The NGINX workload in `envoy-test` is a validation backend, not a production application.
 
 ## DEV deployment status
 
-**Controller installed and verified on 2026-12-10.** Helm release `eg` is deployed at chart/app version 1.10.0. The `envoy-gateway` Deployment is Available (1/1), its controller Pod is Running, and the Gateway API `Gateway` and `HTTPRoute` CRDs exist. The certificate-generation Job completed successfully. No GatewayClass, Gateway, Envoy Proxy Service or HTTPRoute has been created or validated yet.
+**Deployed and end-to-end HTTP validated on 2026-12-10.** Envoy Gateway 1.10.0 is installed, GatewayClass and Gateway are accepted, the Gateway is programmed, and its Envoy Proxy data plane is healthy. MetalLB assigned `10.11.119.8`. An NGINX test backend was reached successfully through the HTTPRoute from both an internal client and an external Windows PowerShell client. TLS termination and production application routes are not yet configured.
