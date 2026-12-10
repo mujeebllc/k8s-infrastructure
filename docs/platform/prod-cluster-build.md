@@ -1,0 +1,267 @@
+# PROD Kubernetes Cluster Build Guide
+
+## 1. Scope and status
+
+This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
+
+**Status:** network values and VM inventory recorded; PROD Kubernetes and platform services are not yet deployed. Commands in this guide are instructions, not evidence that a stage has completed.
+
+The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
+
+## 2. Confirmed PROD topology
+
+| Node | Hostname | Address | Role |
+|---|---|---|---|
+| Control plane | `k8s-prod-master` | `10.11.119.5/24` | Control plane |
+| Worker 1 | `k8s-prod-w1` | `10.11.119.6/24` | Worker |
+| Worker 2 | `k8s-prod-w2` | `10.11.119.7/24` | Worker |
+
+| Network setting | PROD value |
+|---|---|
+| Node subnet | `10.11.119.0/24` |
+| Default gateway | `10.11.119.1` |
+| API endpoint | `10.11.119.5:6443` |
+| Pod CIDR / Calico IPv4 pool | `172.21.0.0/16` |
+| Service CIDR | `10.112.0.0/12` |
+| Calico release baseline | `v3.33.1` |
+| Kubernetes minor baseline | `1.37` |
+
+The DEV cluster uses node subnet `10.11.119.0/24`, Pod CIDR `172.20.0.0/16`, and Service CIDR `10.96.0.0/12`. PROD's selected Pod and Service CIDRs are distinct from those DEV ranges.
+
+The PROD master reported its default route via `10.11.119.1` on `eth0`, with source address `10.11.119.5`. Route lookups for the candidate Pod and Service addresses selected that default gateway. This only describes the host's current routing decision. It does not prove that the upstream LAN, VPNs, or other routed networks have no overlapping allocations. Confirm that separately before cluster initialization.
+
+## 3. Important architecture constraints
+
+- This is the same topology as DEV: one control-plane VM and two worker VMs. It is **not control-plane HA**. Loss of `k8s-prod-master` makes the Kubernetes API/control plane unavailable until recovery.
+- Keep DEV and PROD as separate clusters with separate kubeconfigs, certificates, bootstrap tokens, CNI state, MetalLB pools, storage, Vault initialization material, Vault data, ESO identities, and Argo CD credentials.
+- Do not copy DEV's live cluster state, credentials, certificates, tokens, kubeconfig, Vault data, or secret values.
+- The proposed PROD MetalLB pool is **not selected yet**. DEV uses `10.11.119.8-10.11.119.12`. Do not reuse it. Reserve and verify a separate unused range with the network owner/DHCP scope before creating the PROD IPAddressPool. Do not assume `.13-.17` is free.
+- Longhorn disk path and capacity must be confirmed on the PROD VMs before applying storage values. The DEV values file is a reference, not automatic proof that the same disk layout is suitable for PROD.
+- Production Vault must use TLS and a reviewed availability/backup design. Do not copy the DEV single-node, HTTP listener values unchanged.
+- Argo CD may later manage application/GitOps repositories. It must not manage this infrastructure documentation repository.
+
+## 4. Stage 0: network and VM preflight
+
+On each PROD VM, verify hostname, addresses, and routes:
+
+```bash
+hostnamectl --static
+ip -br -4 addr
+ip -4 route
+```
+
+Expected node addresses are listed in `config/prod/nodes.env.example`.
+
+From the PROD master, verify the interface and gateway:
+
+```bash
+ip -4 route
+ip route get 10.11.119.1
+```
+
+Before proceeding, have the network owner confirm that these ranges do not overlap any LAN, VPN, remote-site, or routed network:
+- Pod CIDR: `172.21.0.0/16`
+- Service CIDR: `10.112.0.0/12`
+
+The PROD master route lookup alone is not sufficient to approve these ranges.
+
+## 5. Stage 1: bootstrap all three nodes
+
+Use Ubuntu 22.04 or 24.04 supported by the repository scripts. Confirm static hostnames and addresses are already configured. From the repository root on each VM, run:
+
+```bash
+sudo bash scripts/prod/setup-node.sh
+sudo bash scripts/common/04-validate-node.sh
+```
+
+Run on:
+1. `k8s-prod-master` (`10.11.119.5`)
+2. `k8s-prod-w1` (`10.11.119.6`)
+3. `k8s-prod-w2` (`10.11.119.7`)
+
+The bootstrap installs the node prerequisites, containerd, kubelet, kubeadm, and kubectl. It does not initialize or join the cluster. The scripts use the versions in the repository's `versions.env`; review the pinned Kubernetes minor and package choices before running them.
+
+Check that all nodes can reach one another and that TCP 6443 will be permitted from workers to the control plane.
+
+## 6. Stage 2: initialize the PROD control plane
+
+Run only on `k8s-prod-master`, after confirming the node and Pod/Service ranges:
+
+```bash
+sudo kubeadm init \
+  --apiserver-advertise-address=10.11.119.5 \
+  --pod-network-cidr=172.21.0.0/16 \
+  --service-cidr=10.112.0.0/12 \
+  --kubernetes-version=v1.37.4 \
+  --cri-socket=unix:///run/containerd/containerd.sock
+```
+
+This command assumes the DEV-tested Kubernetes patch `v1.37.4` remains available and approved. Check the installed package version on all three nodes first; all kubeadm/kubelet/kubectl versions must be compatible. Do not run this command twice if the first attempt fails. Inspect the cluster state and error before deciding on recovery.
+
+Configure kubectl for the administrative user on the control plane:
+
+```bash
+mkdir -p "$HOME/.kube"
+sudo cp -i /etc/kubernetes/admin.conf "$HOME/.kube/config"
+sudo chown "$(id -u):$(id -g)" "$HOME/.kube/config"
+kubectl get nodes -o wide
+```
+
+The control-plane node is expected to remain NotReady until Calico is installed.
+
+## 7. Stage 3: install Calico v3.33.1
+
+Use the same Tigera Operator installation method validated in DEV. Run on `k8s-prod-master`:
+
+```bash
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/v3_projectcalico_org.yaml
+kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/tigera-operator.yaml
+
+curl -LO https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/custom-resources.yaml
+grep -n -A5 -B3 'cidr:' custom-resources.yaml
+```
+
+Inspect the downloaded custom resources. Set the default IPv4 pool CIDR to exactly `172.21.0.0/16`, matching the Pod CIDR passed to kubeadm. Do not apply the unmodified file if it still specifies the DEV pool or another range.
+
+Apply the reviewed file:
+
+```bash
+kubectl create -f custom-resources.yaml
+```
+
+Wait for Tigera components to become available:
+
+```bash
+kubectl get tigerastatus
+kubectl get pods -n calico-system -o wide
+kubectl get nodes -o wide
+```
+
+Do not join workers until Calico is healthy and the control-plane node is Ready. Do not install a second CNI.
+
+## 8. Stage 4: join PROD workers
+
+On the control plane, generate a fresh join command:
+
+```bash
+sudo kubeadm token create --print-join-command
+```
+
+Run the generated command with `sudo` on `k8s-prod-w1` and `k8s-prod-w2`. The command contains a short-lived token and must not be committed to Git or pasted into documentation.
+
+Verify from the control plane:
+
+```bash
+kubectl get nodes -o wide
+kubectl get pods -A -o wide
+kubectl get --raw='/readyz?verbose'
+```
+
+All three nodes must become Ready before continuing.
+
+## 9. Stage 5: install MetalLB
+
+The PROD pool must be reserved first. DEV currently uses `10.11.119.8-10.11.119.12`; the PROD pool must be a separate range on the same node subnet and must not include node addresses `.5`, `.6`, or `.7`.
+
+Before choosing a range:
+1. Check the DHCP scope and static reservations.
+2. Check existing ARP/neighbour entries and ask the network owner to confirm the range is unused.
+3. Confirm the gateway/L2 network permits MetalLB L2 announcements.
+4. Record the approved range in `config/prod/cluster.env.example`.
+5. Create a PROD-specific IPAddressPool and L2Advertisement manifest, with a PROD-specific name.
+
+Install the same MetalLB release validated in DEV (v0.16.2) only after reviewing compatibility and the official release manifests. Apply the PROD pool manifest, then verify:
+
+```bash
+kubectl get pods -n metallb-system -o wide
+kubectl get ipaddresspools,l2advertisements -n metallb-system
+```
+
+Create a temporary LoadBalancer Service to test allocation only after the pool is approved. Verify it receives an address from the PROD pool, then delete the test Service. Do not use the DEV pool.
+
+## 10. Stage 6: install Longhorn
+
+DEV uses Longhorn v1.13.0 and a three-replica default StorageClass. Use that release as the starting point only after compatibility review.
+
+Before installation, inspect the actual PROD disks and choose a dedicated, persistent disk path on every node. Confirm capacity and failure-domain assumptions. Do not blindly reuse a root-filesystem path or the DEV values file without verifying the PROD disk layout.
+
+Prepare a PROD-specific Longhorn values file with:
+- Production-approved disk path and node enrollment policy.
+- Replica count compatible with the three available storage nodes and required resilience.
+- StorageClass reclaim policy and replica defaults approved for workloads.
+- Tolerations/node scheduling policy reviewed for the PROD topology.
+- Backup target configured and tested before production data is stored.
+
+Install with the reviewed pinned chart and values. Verify all Longhorn nodes are Ready and schedulable. Create a test PVC, write/read a test file, reschedule the Pod, and verify persistence. Configure and test backups and restore. Do not claim production storage readiness until restore has been tested.
+
+## 11. Stage 7: install Gateway API and Envoy Gateway
+
+Use the DEV-tested Gateway API/Envoy Gateway versions as compatibility candidates, not as an unreviewed production upgrade. Install the compatible Gateway API CRDs, then Envoy Gateway v1.10.0 using a PROD-specific configuration.
+
+The DEV Gateway manifest is an HTTP baseline. PROD must use reviewed DNS names, HTTPS listeners, certificate references, and approved exposure rules. Do not copy the DEV HTTP-only Gateway as a production-ready public entry point.
+
+Verify:
+
+```bash
+kubectl get gatewayclass
+kubectl get gateways -A
+kubectl get httproutes -A
+kubectl get svc -n envoy-gateway-system
+```
+
+Confirm the Gateway is Programmed and its Envoy Service receives an address from the approved PROD MetalLB pool. Validate certificate chain and hostname from an approved client network.
+
+## 12. Stage 8: deploy and harden PROD Vault
+
+Use a separate PROD Vault deployment, namespace, storage, initialization, auth configuration, policies, and secret paths.
+
+Do not copy `config/dev/vault-values.yaml`: DEV uses a one-replica Raft server with `tls_disable = 1`, which is a lab configuration. PROD must have:
+- TLS enabled with trusted certificates and hostname validation.
+- A reviewed multi-node Raft/availability design appropriate to the available VMs and failure domains.
+- Dedicated persistent storage with tested recovery.
+- Audit logging and monitoring.
+- Encrypted off-cluster snapshots and a completed restore test.
+- Independently generated initialization/unseal or auto-unseal material.
+- Kubernetes auth configured against the PROD API server and PROD trust chain.
+- A least-privilege policy and auth role for the PROD ESO ServiceAccount only.
+
+A three-VM Kubernetes topology with one control-plane and two workers does not automatically provide Vault HA or storage failure-domain independence. Decide where Vault replicas run and what happens if a node or the shared storage layer fails before choosing replica count.
+
+Keep Vault private to required cluster/operations network paths. Do not expose Vault through the application Gateway. Do not store root tokens, unseal shares, private keys, or secret values in this repository.
+
+## 13. Stage 9: install ESO and connect it to PROD Vault
+
+Install External Secrets Operator using the DEV-tested chart version 2.15.0 after compatibility review. Maintain separate PROD values and RBAC files. Configure the controller ServiceAccount TokenRequest permissions and Vault TokenReview permissions according to the selected authentication design.
+
+Create a PROD ClusterSecretStore pointing only to the PROD Vault TLS endpoint, PROD KV v2 mount, PROD Kubernetes auth mount, PROD role, PROD ESO ServiceAccount, and audience. Configure CA trust explicitly; do not use the DEV HTTP endpoint.
+
+Wait for `ClusterSecretStore` Ready=True. Then perform a temporary end-to-end test using a non-sensitive value and a dedicated test namespace. Verify the generated Kubernetes Secret by checking its metadata and key names only, not printing its values. Remove the temporary ExternalSecret, generated Secret, and Vault test entry afterwards.
+
+The DEV resource names (such as `vault-backend` and `eso-role`) may be reused inside the separate PROD cluster, but all referenced Vault identities and endpoints must belong to PROD.
+
+## 14. Stage 10: install Argo CD
+
+Install Argo CD v3.6.3 as a version baseline after compatibility review, using a PROD-specific Kustomize directory referencing the upstream release manifest. Keep its API/UI private by default. Configure TLS, approved access controls, RBAC, and admin credential rotation.
+
+Verify Pods, Services, CRDs, and readiness. Do not register `mujeebllc/k8s-infrastructure` as an Argo CD repository or Application source. No application repository needs to be connected as part of this infrastructure installation. Configure application GitOps sources only when separately approved.
+
+## 15. Final acceptance checklist
+
+- [ ] All three PROD nodes have the expected hostnames and static IPs.
+- [ ] Node, Pod, and Service CIDRs have been checked against all routed/VPN networks.
+- [ ] kubeadm initialized with Pod CIDR `172.21.0.0/16` and Service CIDR `10.112.0.0/12`.
+- [ ] Calico v3.33.1 pool is `172.21.0.0/16`; all nodes Ready.
+- [ ] CoreDNS, API server readiness, Pod networking, and Service networking verified.
+- [ ] PROD-only MetalLB pool reserved, applied, and tested.
+- [ ] Longhorn disks, replicas, PVC recovery, backup, and restore tested.
+- [ ] Gateway API and Envoy Gateway healthy; production TLS and routing validated.
+- [ ] Vault TLS, availability, audit, snapshot, and restore procedures verified.
+- [ ] ESO authenticates to PROD Vault and a temporary synchronization test passes.
+- [ ] Argo CD healthy, private, secured, and admin credential rotated.
+- [ ] No DEV credentials, certificates, tokens, kubeconfigs, or Vault data reused.
+- [ ] No unintended Argo CD repository or Application configured.
+- [ ] Actual outputs and deviations recorded in the repository.
+
+## 16. Repository update rule
+
+Keep each PROD stage marked planned until it has actually been run and verified. After a stage succeeds, update this guide and the relevant PROD configuration/documentation with the observed version, state, and validation result. Never record secret values or generated credentials.
