@@ -179,6 +179,25 @@ Never rerun `vault operator init` on this initialized server. Never commit or pa
 
 ## Vault Kubernetes authentication and ESO store
 
+### Configured ClusterSecretStore: `vault-backend`
+
+The applied `ClusterSecretStore` is named `vault-backend` and is cluster-scoped (it is not namespaced). Its committed manifest is `config/dev/external-secrets/vault-clustersecretstore.yaml`. The configured provider settings are:
+
+| Setting | Configured value |
+|---|---|
+| Store kind/name | `ClusterSecretStore/vault-backend` |
+| Vault server | `http://vault.vault.svc:8200` (internal Vault service) |
+| KV mount | `secret` |
+| KV version | `v2` |
+| Vault Kubernetes auth mount | `kubernetes` |
+| Vault auth role | `eso-role` |
+| Referenced ServiceAccount | `external-secrets` in namespace `external-secrets` |
+| Requested token audience | `vault` |
+
+ESO uses the `serviceAccountRef` to request a short-lived Kubernetes ServiceAccount token with audience `vault`. Vault validates that identity through Kubernetes auth. The Vault role restricts authentication to the `external-secrets` ServiceAccount in the `external-secrets` namespace. No static Vault token is configured in the store.
+
+The store was applied and its readiness check returned `Valid`, `ReadWrite`, and `Ready=True`. This confirms the store/provider connection. It does not mean an application secret has been configured or synchronized.
+
 ### Committed configuration
 
 The following non-secret configuration is committed and applied where noted:
