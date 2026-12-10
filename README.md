@@ -61,6 +61,10 @@ sudo bash scripts/prod/setup-node.sh
 sudo bash scripts/common/04-validate-node.sh
 ~~~
 
+## Environment rollout model
+
+DEV is the reference implementation: infrastructure changes are installed and validated there first. PROD follows the approved DEV architecture and tested procedures, but uses independent cluster resources, addresses, storage, TLS, Vault initialization material, authentication identities, and secret values. DEV success does not by itself constitute production approval. The PROD cluster and its Vault/ESO/Argo CD services are not yet deployed. Follow the [DEV-to-PROD infrastructure rollout guide](docs/platform/dev-to-prod-runbook.md) for prerequisites, ordered installation stages, verification, security separation, and promotion rules.
+
 ## Infrastructure Guides and DEV status
 
 - [DEV cluster topology](docs/architecture/cluster-topology.md).
