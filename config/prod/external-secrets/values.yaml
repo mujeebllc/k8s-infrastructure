@@ -1,0 +1,4 @@
+# External Secrets Operator PROD configuration baseline.
+# Chart: external-secrets/external-secrets 2.15.0
+# Review chart compatibility and production resource/security settings before install.
+installCRDs: true
