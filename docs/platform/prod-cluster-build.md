@@ -338,18 +338,25 @@ The DEV resource names (such as `vault-backend` and `eso-role`) may be reused in
 
 ## 14. Stage 10: install Argo CD
 
-Install Argo CD v3.6.3 as a version baseline after compatibility review, using the PROD-specific Kustomize directory in `config/prod/argocd/`:
+**Installation verified (2026-12-11):** Argo CD v3.6.3 was installed in the PROD cluster using the tracked Kustomize configuration in `config/prod/argocd/`. All seven Pods are Running and Ready (1/1). All six Deployments are Available (1/1), and the `argocd-application-controller` StatefulSet is Ready (1/1). The three Argo CD CRDs (`applications.argoproj.io`, `applicationsets.argoproj.io`, and `appprojects.argoproj.io`) are installed. All Argo CD Services are ClusterIP; `argocd-server` is available internally on ports 80 and 443 and has no external IP. No Argo CD repository or Application has been configured. The infrastructure repository `mujeebllc/k8s-infrastructure` is not and must not be registered as an Argo CD source.
+
+The installation was performed with:
 
 ```bash
 kubectl apply -f config/prod/argocd/namespace.yaml
 kubectl apply --server-side --force-conflicts -k config/prod/argocd
 kubectl wait -n argocd --for=condition=Available deployment/argocd-server --timeout=5m
-kubectl get pods -n argocd -o wide
 ```
 
-Keep its API/UI private by default. Configure TLS, approved access controls, RBAC, and admin credential rotation.
+The following checks confirmed workload readiness, internal-only Services, and CRD installation:
 
-Verify Pods, Services, CRDs, and readiness. Do not register `mujeebllc/k8s-infrastructure` as an Argo CD repository or Application source. No application repository needs to be connected as part of this infrastructure installation. Configure application GitOps sources only when separately approved.
+```bash
+kubectl get deployments,statefulsets -n argocd
+kubectl get services -n argocd
+kubectl get crds | grep argoproj.io
+```
+
+Keep the API/UI private by default. TLS/access-control hardening, RBAC review, and admin credential rotation remain outstanding. Configure application GitOps sources only when separately approved. No application repository needs to be connected as part of this infrastructure installation.
 
 ## 15. Final acceptance checklist
 
