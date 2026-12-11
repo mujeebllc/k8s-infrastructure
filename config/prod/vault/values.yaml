@@ -1,8 +1,8 @@
 # Vault PROD cluster configuration.
 # HashiCorp Vault Helm chart 0.35.0 (Vault 2.2.2).
 # Three-member Integrated Raft bootstrap for the three-node PROD cluster.
-# Temporary internal HTTP bootstrap only. Do not use for production secrets
-# until TLS is configured and verified.
+# Internal HTTP is an intentional PROD lab trade-off: Vault is not exposed
+# outside the cluster. Traffic to Vault is unencrypted; restrict cluster access.
 
 global:
   enabled: true
