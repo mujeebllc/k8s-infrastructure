@@ -269,7 +269,7 @@ DNS, HTTPS/TLS, namespace route restrictions, HTTPRoute attachment, and applicat
 
 ## 12. Stage 8: install PROD Vault (initial Raft bootstrap)
 
-**Initial PROD configuration committed (2026-12-11):** config/prod/vault-values.yaml defines HashiCorp Vault chart 0.35.0 / Vault 2.2.2 with three Integrated Raft replicas and 4 GiB Longhorn PVCs. It uses temporary internal HTTP (tls_disable = 1) to allow the initial cluster bootstrap before the certificate work is completed. This is a bootstrap configuration only, not an approved production security posture. Do not expose Vault outside the cluster or place production application secrets in it while TLS is disabled.
+**Initial PROD configuration committed (2026-12-11):** config/prod/vault/values.yaml defines HashiCorp Vault chart 0.35.0 / Vault 2.2.2 with three Integrated Raft replicas and 4 GiB Longhorn PVCs. It uses temporary internal HTTP (tls_disable = 1) to allow the initial cluster bootstrap before the certificate work is completed. This is a bootstrap configuration only, not an approved production security posture. Do not expose Vault outside the cluster or place production application secrets in it while TLS is disabled.
 
 The values file is committed to this infrastructure repository for configuration tracking. This repository is not an Argo CD source and must not be registered with Argo CD.
 
@@ -283,7 +283,7 @@ helm upgrade --install vault hashicorp/vault \
   --namespace vault \
   --create-namespace \
   --version 0.35.0 \
-  --values config/prod/vault-values.yaml
+  --values config/prod/vault/values.yaml
 ```
 
 The three Raft members use the Vault internal headless Service addresses in their retry_join configuration. After installation, verify that all three Pods and PVCs are created and inspect their node placement:
