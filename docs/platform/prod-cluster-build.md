@@ -4,7 +4,7 @@
 
 This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
 
-**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` is reserved by the operator, and its IPAddressPool/L2Advertisement resources are applied. A temporary LoadBalancer Service successfully received `10.11.119.246`; external client connectivity has not yet been recorded as tested. Each PROD node has a dedicated 30 GiB ext4 filesystem mounted persistently at `/var/lib/longhorn`. Longhorn v1.13.0 is installed with Helm v3.22.2; its components are Running, all three nodes are labeled for default disk creation, and the default StorageClass uses `Retain`. Longhorn node disks are Ready and schedulable, and a 1 GiB dynamic PVC passed write/read plus cross-node Pod rescheduling from `k8s-prod-w2` to `k8s-prod-w1`; the original test data remained readable. The test namespace, PVC, PV, and Longhorn volume were cleaned up. Backup/restore testing remains pending. Envoy Gateway v1.10.0 is now installed in `envoy-gateway-system`; its Deployment is Available (1/1), its Pod is Running (1/1), and the Gateway API/Envoy Gateway CRDs are present. A temporary HTTP-only PROD Gateway baseline has now been committed under `config/prod/envoy-gateway/`, matching the DEV listener pattern (HTTP port 80, routes allowed from all namespaces). It has not yet been applied to the cluster; no HTTPRoute or application exposure has been configured. DNS and TLS remain pending. This HTTP baseline is for initial parity/testing only and is not an approved production ingress posture. Later stages remain instructions until verified.
+**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` is reserved by the operator, and its IPAddressPool/L2Advertisement resources are applied. A temporary LoadBalancer Service successfully received `10.11.119.246`; external client connectivity has not yet been recorded as tested. Each PROD node has a dedicated 30 GiB ext4 filesystem mounted persistently at `/var/lib/longhorn`. Longhorn v1.13.0 is installed with Helm v3.22.2; its components are Running, all three nodes are labeled for default disk creation, and the default StorageClass uses `Retain`. Longhorn node disks are Ready and schedulable, and a 1 GiB dynamic PVC passed write/read plus cross-node Pod rescheduling from `k8s-prod-w2` to `k8s-prod-w1`; the original test data remained readable. The test namespace, PVC, PV, and Longhorn volume were cleaned up. Backup/restore testing remains pending. Envoy Gateway v1.10.0 is now installed in `envoy-gateway-system`; its Deployment is Available (1/1), its Pod is Running (1/1), and the Gateway API/Envoy Gateway CRDs are present. A temporary HTTP-only PROD Gateway baseline is committed under `config/prod/envoy-gateway/` and has been applied successfully. GatewayClass `eg` is Accepted, Gateway `eg` is Programmed, and its Envoy proxy Service received MetalLB address `10.11.119.246`. The Envoy Gateway Deployment and Pod are Available/Running (1/1). From the Windows Wi-Fi client (`192.168.254.191`), `Test-NetConnection 10.11.119.246 -Port 80` returned `TcpTestSucceeded: True` on 2026-12-11. This confirms external TCP reachability to the HTTP listener, not HTTPRoute or application response behavior. No HTTPRoute or application exposure has been configured. DNS and TLS remain pending. The HTTP baseline is for initial parity/testing only and is not an approved production ingress posture. Later stages remain instructions until verified.
 
 The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
 
@@ -227,50 +227,45 @@ Verify all Longhorn nodes are Ready and schedulable. Create a test PVC, write/re
 
 ## 11. Stage 7: install Gateway API and Envoy Gateway
 
-**Controller installation verified (2026-12-11):** Envoy Gateway v1.10.0 was installed with Helm in `envoy-gateway-system`. The `envoy-gateway` Deployment is Available (1/1), its Pod is Running (1/1), and the Gateway API and Envoy Gateway CRDs are present. The controller Pod is currently on `k8s-prod-w2`. No PROD GatewayClass, Gateway, listener, HTTPRoute, or application exposure has been configured yet.
+**Installation and external TCP verification complete (2026-12-11):** Envoy Gateway v1.10.0 is installed in `envoy-gateway-system`. The `envoy-gateway` Deployment is Available (1/1), and its Pod is Running (1/1). Gateway API and Envoy Gateway CRDs are present. The tracked PROD baseline at `config/prod/envoy-gateway/` has been applied: GatewayClass `eg` is Accepted, Gateway `eg` is Programmed, and its HTTP listener on port 80 is Accepted/Programmed. The Envoy proxy LoadBalancer Service received `10.11.119.246` from the PROD MetalLB pool. From the Windows Wi-Fi client (`192.168.254.191`), `Test-NetConnection 10.11.119.246 -Port 80` returned `TcpTestSucceeded: True`. This confirms TCP reachability to the listener; it does not yet validate an HTTPRoute or application response. The Gateway currently has zero attached routes.
 
-Use the DEV-tested Gateway API/Envoy Gateway versions as compatibility candidates, not as an unreviewed production upgrade. Install Envoy Gateway v1.10.0 with Helm; the chart installs its compatible Gateway API CRDs by default:
+The tracked baseline intentionally mirrors the DEV GatewayClass/Gateway pattern: GatewayClass `eg`, Gateway `eg` in `envoy-gateway-system`, HTTP listener on port 80, and routes allowed from all namespaces. This is a temporary parity/testing configuration, not a production-ready public entry point. DNS and TLS are not configured. Before real application exposure, restrict which namespaces may attach routes, select the application hostname, configure a trusted TLS certificate, and change the listener to HTTPS.
+
+For reference, the controller was installed with Helm:
 
 ```bash
-helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \\
-  --version 1.10.0 \\
-  --namespace envoy-gateway-system \\
+helm upgrade --install eg oci://docker.io/envoyproxy/gateway-helm \
+  --version 1.10.0 \
+  --namespace envoy-gateway-system \
   --create-namespace
 
-kubectl wait --namespace envoy-gateway-system \\
-  --for=condition=Available deployment/envoy-gateway \\
+kubectl wait --namespace envoy-gateway-system \
+  --for=condition=Available deployment/envoy-gateway \
   --timeout=5m
 ```
 
-An initial PROD HTTP-only Gateway baseline is tracked at `config/prod/envoy-gateway/`. It intentionally mirrors the DEV GatewayClass/Gateway pattern: GatewayClass `eg`, Gateway `eg` in `envoy-gateway-system`, HTTP listener on port 80, and routes allowed from all namespaces. This is a temporary parity/testing configuration, not a production-ready public entry point. DNS and TLS are not configured yet. Before real application exposure, restrict which namespaces may attach routes, select the application hostname, configure a trusted TLS certificate, and change the listener to HTTPS.
-
-Once the controller and MetalLB pool are ready, apply the tracked baseline from the repository root:
+The tracked baseline was applied from the repository root:
 
 ```bash
 kubectl apply -k config/prod/envoy-gateway/
 ```
 
-Verify:
+Verification commands:
 
 ```bash
 kubectl get gatewayclass
-kubectl get gateways -A
-kubectl get httproutes -A
+kubectl get gateway -n envoy-gateway-system
+kubectl describe gateway eg -n envoy-gateway-system
 kubectl get svc -n envoy-gateway-system
 ```
 
-Confirm the Gateway is Programmed and its Envoy Service receives an address from the approved PROD MetalLB pool. For the temporary HTTP baseline, validate port 80 only; do not claim TLS or hostname validation until DNS and the certificate are configured and tested.
+External TCP reachability was checked from Windows:
 
-Verify:
-
-```bash
-kubectl get gatewayclass
-kubectl get gateways -A
-kubectl get httproutes -A
-kubectl get svc -n envoy-gateway-system
+```powershell
+Test-NetConnection 10.11.119.246 -Port 80
 ```
 
-Confirm the Gateway is Programmed and its Envoy Service receives an address from the approved PROD MetalLB pool. Validate certificate chain and hostname from an approved client network.
+DNS, HTTPS/TLS, namespace route restrictions, HTTPRoute attachment, and application response testing remain pending. Do not claim these are complete until separately configured and verified.
 
 ## 12. Stage 8: deploy and harden PROD Vault
 
