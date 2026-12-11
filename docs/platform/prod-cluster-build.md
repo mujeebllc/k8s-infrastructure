@@ -4,7 +4,7 @@
 
 This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
 
-**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` is reserved by the operator, and its IPAddressPool/L2Advertisement resources are applied. A temporary LoadBalancer Service successfully received `10.11.119.246`; external client connectivity has not yet been recorded as tested. Each PROD node now has a dedicated 30 GiB virtual disk partitioned with GPT and formatted as ext4 for Longhorn; persistent mounting and Longhorn installation remain pending. Later stages remain instructions until verified.
+**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` is reserved by the operator, and its IPAddressPool/L2Advertisement resources are applied. A temporary LoadBalancer Service successfully received `10.11.119.246`; external client connectivity has not yet been recorded as tested. Each PROD node has a dedicated 30 GiB ext4 filesystem mounted persistently at `/var/lib/longhorn`; Longhorn prerequisites and node labels are prepared. Longhorn installation remains pending because the installed Helm 4 CLI is not the Helm major version specified by Longhorn's chart guidance; install Helm 3 before deployment. Later stages remain instructions until verified.
 
 The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
 
@@ -188,7 +188,7 @@ Observed filesystem UUIDs:
 | `k8s-prod-w1` | `/dev/sdb1` | ext4 | `d4d621e7-9105-4be3-93e8-966dbc9e4959` | 30 GiB |
 | `k8s-prod-w2` | `/dev/sdb1` | ext4 | `5fd92091-112d-4f05-88da-a65934508931` | 30 GiB |
 
-The filesystem creation and UUIDs were verified with `lsblk -f` and `blkid` on all three nodes. **The filesystems are not yet mounted.** Next, create `/var/lib/longhorn` on each node, mount `/dev/disk/by-uuid/<UUID>` there, and configure UUID-based `/etc/fstab` entries. Verify the mount and available capacity on all nodes before preparing and applying the PROD Longhorn values. The DEV values file is a reference, not automatic proof that the same disk layout is suitable for PROD.
+The filesystem creation and UUIDs were verified with `lsblk -f` and `blkid` on all three nodes. Each filesystem is now mounted at `/var/lib/longhorn` using its UUID in `/etc/fstab`; `findmnt --verify --verbose` completed without errors or warnings. The mount is `rw,noatime`, and each node reports `shared` mount propagation for both `/var/lib/kubelet` (through its containing root filesystem) and `/var/lib/longhorn`. `open-iscsi` and `nfs-common` are installed, `iscsid` is enabled and active, and `dm_crypt` is loaded and configured to load at boot. No multipath maps were present; `multipathd` was disabled after confirming this environment does not use multipath. The three nodes were labeled `node.longhorn.io/create-default-disk=true`. The PROD values file sets the default data path to `/var/lib/longhorn/`, three default replicas, and `persistence.reclaimPolicy: Retain`. The DEV values file is a reference, not automatic proof that the same disk layout is suitable for PROD.
 
 Prepare a PROD-specific Longhorn values file with:
 - Production-approved disk path and node enrollment policy.
@@ -197,7 +197,7 @@ Prepare a PROD-specific Longhorn values file with:
 - Tolerations/node scheduling policy reviewed for the PROD topology.
 - Backup target configured and tested before production data is stored.
 
-Install with Helm from the repository root after reviewing the PROD values:
+Longhorn v1.13.0 chart guidance specifies Helm 3 for installation and upgrades. Do not use Helm 4 for this chart. Install the latest available Helm 3 CLI on `k8s-prod-master`, verify `helm version --short` reports a `v3.x` release, and then install from the repository root after reviewing the PROD values:
 
 ```bash
 helm repo add longhorn https://charts.longhorn.io
