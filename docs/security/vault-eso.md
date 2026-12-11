@@ -459,16 +459,20 @@ The store must report Ready before proceeding to the smoke test. Do not configur
 
 ## 5. End-to-end verification
 
-**Status: pending.**
+**Status: successful on 2026-12-11.**
 
-After `ClusterSecretStore/vault-backend` reports Ready:
+The user applied a temporary ExternalSecret that read the non-sensitive value from `secret/prod-eso-demo/eso-smoke-test-20261211`. The live resource reported:
 
-1. Write a non-sensitive test value to a dedicated path under `secret/prod-eso-demo/` in PROD KV v2.
-2. Apply a temporary ExternalSecret that reads only that test path.
-3. Verify the ExternalSecret reports Ready and SecretSynced.
-4. Verify the target Kubernetes Secret exists without printing its data.
-5. Remove the temporary ExternalSecret, target Kubernetes Secret, and test KV entry.
-6. Record the actual synchronization result here.
+~~~text
+STORETYPE            ClusterSecretStore
+STORE                vault-backend
+STATUS               SecretSynced
+READY                True
+~~~
+
+The target Kubernetes Secret was also verified to contain the expected `message` key. Its value was not displayed. This confirms the complete PROD path: ESO requested a ServiceAccount token, Vault Kubernetes auth accepted it, the role's read-only policy authorized the KV v2 read, and ESO synchronized the value into a Kubernetes Secret.
+
+The temporary ExternalSecret and target Secret, along with the dedicated Vault test entry, are being removed as cleanup. The temporary smoke-test manifest has been removed from this repository.
 
 Do not expand `prod-eso-read` beyond the smoke-test prefix until application secret paths and access requirements are explicitly approved.
 
@@ -478,5 +482,5 @@ Do not expand `prod-eso-read` beyond the smoke-test prefix until application sec
 - Never commit Vault unseal shares, root tokens, Kubernetes bearer tokens, or actual secret values.
 - Never use a Vault administrative token for ESO.
 - Keep Vault internal. HTTP is an explicitly accepted environment trade-off, not encryption or a production security guarantee.
-- Do not claim the integration is complete until the ClusterSecretStore is Ready and an ExternalSecret has successfully synchronized a test value.
+- The PROD end-to-end smoke test succeeded. Keep the read policy restricted to the dedicated test prefix until application secret paths and access requirements are explicitly approved.
 - This repository is an infrastructure record, not an Argo CD application source.
