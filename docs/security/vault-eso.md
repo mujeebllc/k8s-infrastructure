@@ -436,7 +436,7 @@ The Vault Kubernetes auth configuration uses the in-cluster Kubernetes API endpo
 
 ## 4. PROD ClusterSecretStore
 
-**Status: manifest committed; cluster application and readiness verification pending.**
+**Status: applied and verified on 2026-12-11.** The live `ClusterSecretStore/vault-backend` reports `Valid`, `ReadWrite`, and `Ready=True`. Its validated configuration uses `http://vault-active.vault.svc:8200`, KV v2, the `prod-kubernetes` auth mount, role `eso-role`, and the `external-secrets` ServiceAccount with audience `vault`.
 
 The committed manifest is `config/prod/external-secrets/vault-clustersecretstore.yaml`. It configures:
 
