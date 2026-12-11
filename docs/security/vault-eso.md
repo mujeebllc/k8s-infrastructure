@@ -472,7 +472,7 @@ READY                True
 
 The target Kubernetes Secret was also verified to contain the expected `message` key. Its value was not displayed. This confirms the complete PROD path: ESO requested a ServiceAccount token, Vault Kubernetes auth accepted it, the role's read-only policy authorized the KV v2 read, and ESO synchronized the value into a Kubernetes Secret.
 
-The temporary ExternalSecret and target Secret, along with the dedicated Vault test entry, are being removed as cleanup. The temporary smoke-test manifest has been removed from this repository.
+Cleanup is complete. The temporary ExternalSecret and its target Kubernetes Secret both returned `NotFound` after deletion. Vault KV metadata lookup for `prod-eso-demo/eso-smoke-test-20261211` returned `No value found`, confirming the test entry and its stored versions were removed. The temporary smoke-test manifest is absent from this repository.
 
 Do not expand `prod-eso-read` beyond the smoke-test prefix until application secret paths and access requirements are explicitly approved.
 
