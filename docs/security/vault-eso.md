@@ -377,29 +377,22 @@ The authenticated `vault secrets list -detailed` output on vault-0 showed only t
 - `identity/`
 - `sys/`
 
-There was no `secret/` mount. Therefore, KV v2 has **not** yet been enabled in PROD. No existing `secret/` engine was found to preserve or migrate.
+There was no `secret/` mount during the initial inspection. KV v2 was subsequently enabled at `secret/` and verified on 2026-12-11. The verified mount reports type `kv` and option `version:2`.
 
 ## PROD implementation progress
 
 ### 1. Enable KV v2
 
-**Status: pending operator execution.**
+**Status: complete and verified on 2026-12-11.**
 
-After confirming the active Vault token is authorized, enable KV v2 at the `secret/` mount on vault-0:
+KV v2 was enabled at the PROD `secret/` mount. The subsequent authenticated `vault secrets list -detailed` output from vault-0 showed:
 
-~~~bash
-kubectl exec -n vault vault-0 -- \\
-  vault secrets enable -path=secret kv-v2
+~~~text
+Path      Plugin   Options
+secret/   kv       map[version:2]
 ~~~
 
-Verify the mount:
-
-~~~bash
-kubectl exec -n vault vault-0 -- \\
-  vault secrets list -detailed
-~~~
-
-The `secret/` entry must report `kv` as its type and `2` as its version. If the enable command reports that the path is already in use, stop and inspect the existing mount. Do not disable, replace, or migrate an existing secrets engine without reviewing its contents.
+This confirms the mount is a KV secrets engine using version 2. The initial inspection had shown no `secret/` mount, so there was no pre-existing engine at that path to replace. No secret values or credentials were included in the verification output.
 
 ### 2. Configure Vault TLS
 
