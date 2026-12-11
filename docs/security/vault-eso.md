@@ -394,89 +394,103 @@ secret/   kv       map[version:2]
 
 This confirms the mount is a KV secrets engine using version 2. The initial inspection had shown no `secret/` mount, so there was no pre-existing engine at that path to replace. No secret values or credentials were included in the verification output.
 
-### 2. Configure Vault TLS
+### 2. Vault transport: internal HTTP (accepted trade-off)
 
-**Status: preparation in progress. No TLS changes have been applied to the running Vault StatefulSet.**
+**Status: selected by operator on 2026-12-11.**
 
-The PROD Vault release uses HashiCorp chart 0.35.0. Its supported server `volumes` and `volumeMounts` settings can mount a Kubernetes Secret into the Vault server container. The server's default StatefulSet update strategy is `OnDelete`, which allows controlled pod-by-pod replacement after the new pod template is installed.
+PROD Vault will remain reachable only through its internal Kubernetes service. The operator explicitly accepted HTTP for this internal lab environment, so Vault TLS will not be configured for this integration. The Helm values retain `tls_disable = 1` and HTTP Raft retry-join addresses.
 
-#### 2.1 Take a Raft snapshot before changing listener configuration
+ESO will connect to the internal Vault service over HTTP. This means Vault API traffic, including authentication material and secret values, is **not encrypted in transit**. Internal-only service exposure reduces network reachability but does not provide cryptographic confidentiality or server identity verification against a compromised workload or node.
 
-The snapshot contains Vault's sensitive stored data and must remain outside Git and outside the repository directory. Run this from the PROD master. Authenticate interactively inside the Vault pod if the CLI does not already have a valid token:
+Controls for this accepted trade-off:
+
+- Do not expose Vault through MetalLB, Envoy Gateway, NodePort, ingress, or public DNS.
+- Keep the Vault service as ClusterIP and limit which workloads/namespaces can reach it using network controls where available.
+- Do not reuse this HTTP configuration for an internet-facing or untrusted network.
+- Revisit TLS before moving sensitive workloads or extending access beyond the trusted cluster environment.
+
+No Vault TLS certificates, TLS Secrets, or TLS listener changes are required for the selected design.
+
+### 3. Configure PROD Kubernetes authentication and ESO authorization
+
+**Status: configuration committed; operator application and Vault configuration pending.**
+
+The PROD integration uses:
+
+- Vault Kubernetes auth mount: `prod-kubernetes`.
+- Vault policy: `prod-eso-read`.
+- Vault role: `eso-role`.
+- Bound ServiceAccount: `external-secrets` in namespace `external-secrets`.
+- Token audience: `vault`.
+- Read scope: `secret/data/prod-eso-demo/*` only, reserved for the integration smoke test.
+
+Committed files:
+
+- `config/prod/vault/tokenreview-rbac.yaml`: binds the Vault ServiceAccount to `system:auth-delegator`.
+- `config/prod/vault/eso-policy.hcl`: read-only policy limited to the smoke-test prefix.
+- `config/prod/external-secrets/tokenrequest-rbac.yaml`: permits ESO to request its own short-lived ServiceAccount token.
+
+Apply the TokenReview binding and ensure the ESO TokenRequest Role is present:
 
 ~~~bash
+kubectl apply -f config/prod/vault/tokenreview-rbac.yaml
+kubectl apply -f config/prod/external-secrets/tokenrequest-rbac.yaml
+~~~
+
+Copy the non-secret policy file into vault-0 and open an interactive shell:
+
+~~~bash
+kubectl cp config/prod/vault/eso-policy.hcl vault/vault-0:/tmp/prod-eso-read.hcl
 kubectl exec -it -n vault vault-0 -- sh
 ~~~
 
-Inside the pod shell:
+Inside the Vault pod, authenticate interactively. Never put the token in a command or paste it into chat:
 
 ~~~bash
 export VAULT_ADDR=http://127.0.0.1:8200
 vault login
-vault operator raft snapshot save /tmp/prod-vault-pre-tls.snap
+vault auth list -format=table
+~~~
+
+If `prod-kubernetes/` is not listed, enable it:
+
+~~~bash
+vault auth enable -path=prod-kubernetes kubernetes
+~~~
+
+Configure Kubernetes auth using the Vault pod's own projected ServiceAccount token and CA. The Vault ServiceAccount has the TokenReview permission from the committed ClusterRoleBinding:
+
+~~~bash
+vault write auth/prod-kubernetes/config \
+  kubernetes_host="https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT"
+~~~
+
+Install the restricted policy and create the role:
+
+~~~bash
+vault policy write prod-eso-read /tmp/prod-eso-read.hcl
+
+vault write auth/prod-kubernetes/role/eso-role \
+  bound_service_account_names=external-secrets \
+  bound_service_account_namespaces=external-secrets \
+  audience=vault \
+  token_policies=prod-eso-read \
+  ttl=1h
+~~~
+
+Exit the pod shell:
+
+~~~bash
 exit
 ~~~
 
-Back on the PROD master, copy the snapshot into a private backup directory and restrict its permissions:
+Verify the configuration without displaying credentials:
 
 ~~~bash
-mkdir -p "$HOME/vault-backups"
-chmod 700 "$HOME/vault-backups"
-kubectl cp vault/vault-0:/tmp/prod-vault-pre-tls.snap "$HOME/vault-backups/prod-vault-pre-tls.snap"
-chmod 600 "$HOME/vault-backups/prod-vault-pre-tls.snap"
-ls -lh "$HOME/vault-backups/prod-vault-pre-tls.snap"
+kubectl exec -n vault vault-0 -- sh -c 'export VAULT_ADDR=http://127.0.0.1:8200; vault auth list -format=table; vault read auth/prod-kubernetes/role/eso-role; vault policy read prod-eso-read'
 ~~~
 
-Do not continue with the TLS rollout until the snapshot file exists on the PROD master. Do not commit, upload, or paste the snapshot.
-
-#### 2.2 Inspect the actual Vault service and advertised addresses
-
-Before issuing certificates, capture the service DNS names and the addresses configured in the running StatefulSet. These outputs contain no credentials:
-
-~~~bash
-kubectl get svc -n vault -o wide
-kubectl get pods -n vault -o wide
-kubectl get sts vault -n vault -o yaml | grep -n -A4 -B2 -E 'VAULT_API_ADDR|VAULT_CLUSTER_ADDR|api_addr|cluster_addr|retry_join'
-~~~
-
-Use the actual advertised API and cluster addresses when building certificate SANs. Do not assume the Kubernetes cluster domain or pod IPs. The certificate must validate the names Vault actually uses for API access, Raft retry-join, and inter-node cluster traffic.
-
-#### 2.3 TLS implementation design
-
-The TLS Secret will be named `vault-tls` in namespace `vault`, with these keys:
-
-- `tls.crt`: Vault server certificate, including the issuing CA chain as required.
-- `tls.key`: Vault server private key.
-- `ca.crt`: public internal CA certificate used by Vault CLI and in-cluster clients to validate the server certificate.
-
-Generate the CA private key and Vault server private key on a secured administration host, not in the repository. Keep both private keys outside Git. Create the Kubernetes Secret from those local files only after the certificate SAN list has been checked against the live addresses.
-
-The Helm values change will use the chart's supported `server.volumes` and `server.volumeMounts` fields to mount `vault-tls` read-only. Vault's listener will set `tls_disable = 0`, use the mounted `tls.crt` and `tls.key`, and use the CA bundle for outbound TLS verification through `VAULT_CACERT`. Raft retry-join URLs will be changed to HTTPS and use certificate-covered DNS names.
-
-Do not set `tls_client_ca_file` unless mutual TLS client-certificate authentication is intentionally required. Server-side CA trust for Vault's outbound HTTPS connections is configured separately.
-
-#### 2.4 Controlled rollout and verification
-
-The Vault Helm chart's server StatefulSet uses an `OnDelete` update strategy by default. After the TLS Secret exists and the chart values have been rendered and reviewed:
-
-1. Render the chart with `helm template` and inspect the resulting StatefulSet before applying.
-2. Apply the Helm values change without deleting or recreating any PVC.
-3. Replace one Vault pod at a time, waiting for it to become Ready and unsealed before moving to the next member.
-4. Verify the Raft peer list after each replacement and retain at least two healthy voting members.
-5. Verify HTTPS certificate validation from an in-cluster client using `ca.crt`.
-6. Confirm all three Vault pods are Ready and unsealed and all three Raft peers are voting members.
-
-Do not run `vault operator init` again. Do not delete or recreate the Vault PVCs. Do not proceed to ESO authentication until the Vault HTTPS endpoint and CA trust have been verified.
-
-### 3. Configure PROD Kubernetes authentication and ESO authorization
-
-**Status: pending.**
-
-The PROD integration will use a dedicated Vault Kubernetes auth mount named `prod-kubernetes`, a dedicated policy named `prod-eso-read`, and a role named `eso-role`. Bind the role only to the PROD ESO controller ServiceAccount `external-secrets` in namespace `external-secrets`, with the intended Vault token audience.
-
-The policy must be read-only and limited to explicitly approved PROD KV v2 paths. KV v2 secret data reads use API paths under `secret/data/`; metadata access, if required, uses `secret/metadata/`. Do not grant broad access to `secret/*` unless the approved application scope requires it.
-
-Configure Vault's Kubernetes auth backend against the PROD API endpoint. Use the Vault server's own projected ServiceAccount token and mounted Kubernetes CA for TokenReview where supported, and grant the Vault ServiceAccount only the required TokenReview permission. Do not copy the DEV auth mount or its credentials.
+The policy is deliberately restricted to the temporary smoke-test prefix. Application secret paths must be explicitly approved and added to policy scope before use. Do not grant broad access to `secret/*`.
 
 ### 4. Configure ESO ClusterSecretStore
 
