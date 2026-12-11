@@ -4,7 +4,7 @@
 
 This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
 
-**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB and the remaining platform services are still pending. The completed stages below reflect the observed cluster state; later stages remain instructions until verified.
+**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` has been selected and reserved by the operator; its IPAddressPool/L2Advertisement configuration and allocation test are the next steps. Remaining platform services are pending. The completed stages below reflect the observed cluster state; later stages remain instructions until verified.
 
 The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
 
@@ -35,7 +35,7 @@ The PROD master reported its default route via `10.11.119.1` on `eth0`, with sou
 - This is the same topology as DEV: one control-plane VM and two worker VMs. It is **not control-plane HA**. Loss of `k8s-prod-master` makes the Kubernetes API/control plane unavailable until recovery.
 - Keep DEV and PROD as separate clusters with separate kubeconfigs, certificates, bootstrap tokens, CNI state, MetalLB pools, storage, Vault initialization material, Vault data, ESO identities, and Argo CD credentials.
 - Do not copy DEV's live cluster state, credentials, certificates, tokens, kubeconfig, Vault data, or secret values.
-- The proposed PROD MetalLB pool is **not selected yet**. DEV uses `10.11.119.8-10.11.119.12`. Do not reuse it. Reserve and verify a separate unused range with the network owner/DHCP scope before creating the PROD IPAddressPool. Do not assume `.13-.17` is free.
+- PROD MetalLB uses the separately selected range `10.11.119.246-10.11.119.250`, reserved by the operator on the Proxmox-managed network. Keep this range excluded from Cloud-Init VM address allocation. DEV uses `10.11.119.8-10.11.119.12`; do not reuse it.
 - Longhorn disk path and capacity must be confirmed on the PROD VMs before applying storage values. The DEV values file is a reference, not automatic proof that the same disk layout is suitable for PROD.
 - Production Vault must use TLS and a reviewed availability/backup design. Do not copy the DEV single-node, HTTP listener values unchanged.
 - Argo CD may later manage application/GitOps repositories. It must not manage this infrastructure documentation repository.
@@ -153,14 +153,9 @@ All three PROD nodes joined successfully and were verified Ready on 2026-12-11.
 
 ## 9. Stage 5: install MetalLB
 
-The PROD pool must be reserved first. DEV currently uses `10.11.119.8-10.11.119.12`; the PROD pool must be a separate range on the same node subnet and must not include node addresses `.5`, `.6`, or `.7`.
+MetalLB v0.16.2 is installed; its controller and all three speakers were verified Running. The operator selected and reserved `10.11.119.246-10.11.119.250` on the Proxmox-managed `10.11.119.0/24` network. Keep this range out of Cloud-Init VM allocations. DEV uses `10.11.119.8-10.11.119.12`; the PROD pool is separate and excludes the PROD node addresses `.5`, `.6`, and `.7`.
 
-Before choosing a range:
-1. Check the DHCP scope and static reservations.
-2. Check existing ARP/neighbour entries and ask the network owner to confirm the range is unused.
-3. Confirm the gateway/L2 network permits MetalLB L2 announcements.
-4. Record the approved range in `config/prod/cluster.env.example`.
-5. Create a PROD-specific IPAddressPool and L2Advertisement manifest, with a PROD-specific name.
+The selected range is recorded in `config/prod/cluster.env.example`. The tracked `config/prod/metallb-pool.yaml` defines the PROD IPAddressPool and L2Advertisement. Apply it from the repository root and verify the resources before testing a temporary LoadBalancer Service.
 
 Install the same MetalLB release validated in DEV (v0.16.2) only after reviewing compatibility and the official release manifests:
 
@@ -170,7 +165,7 @@ kubectl wait -n metallb-system --for=condition=Ready pod -l app=metallb,componen
 kubectl wait -n metallb-system --for=condition=Ready pod -l app=metallb,component=speaker --timeout=180s
 ```
 
-After the pool has been formally reserved, create `config/prod/metallb-pool.yaml` using the approved range and PROD-specific resource names. Do not apply a guessed or placeholder address range. Then apply the reviewed PROD pool manifest and verify:
+Apply the reviewed PROD pool manifest from the repository root and verify:
 
 ```bash
 kubectl get pods -n metallb-system -o wide
