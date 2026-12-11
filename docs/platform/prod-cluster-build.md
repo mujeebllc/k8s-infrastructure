@@ -4,7 +4,7 @@
 
 This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
 
-**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` has been selected and reserved by the operator; its IPAddressPool/L2Advertisement configuration and allocation test are the next steps. Remaining platform services are pending. The completed stages below reflect the observed cluster state; later stages remain instructions until verified.
+**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` is reserved by the operator, and its IPAddressPool/L2Advertisement resources are applied. A temporary LoadBalancer Service successfully received `10.11.119.246`; external client connectivity has not yet been recorded as tested. Each PROD node now has a dedicated 30 GiB virtual disk partitioned with GPT and formatted as ext4 for Longhorn; persistent mounting and Longhorn installation remain pending. Later stages remain instructions until verified.
 
 The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
 
@@ -172,13 +172,23 @@ kubectl get pods -n metallb-system -o wide
 kubectl get ipaddresspools,l2advertisements -n metallb-system
 ```
 
-Create a temporary LoadBalancer Service to test allocation only after the pool is approved. Verify it receives an address from the PROD pool, then delete the test Service. Do not use the DEV pool.
+A temporary `metallb-test` LoadBalancer Service was created and received `10.11.119.246`, confirming allocation from the PROD pool. The temporary Service and Deployment were then deleted. This verifies address allocation; separately test HTTP reachability from an appropriate client network before declaring external service connectivity validated. Do not use the DEV pool.
 
 ## 10. Stage 6: install Longhorn
 
 DEV uses Longhorn v1.13.0 and a three-replica default StorageClass. Use that release as the starting point only after compatibility review.
 
-Before installation, inspect the actual PROD disks and choose a dedicated, persistent disk path on every node. Confirm capacity and failure-domain assumptions. The starting values are in `config/prod/longhorn-values.yaml`, based on the DEV three-node layout and `/var/lib/longhorn/` path. Verify that path and available capacity on all three PROD nodes before applying it. If dedicated virtual disks are used, mount them consistently and update `defaultDataPath` first.
+The three PROD VMs originally had only a 52.2 GB OS disk (`/dev/sda`). A separate 30 GiB virtual disk was then hot-attached to each VM and detected as `/dev/sdb`. On each node, `/dev/sdb` was confirmed blank (`wipefs -n` returned no signatures and `parted` reported no disk label), partitioned with GPT, and given one full-disk partition `/dev/sdb1`. Each partition was formatted as ext4 with label `longhorn-storage` and `mkfs.ext4 -m 0`.
+
+Observed filesystem UUIDs:
+
+| Node | Partition | Filesystem | UUID | Capacity |
+|---|---|---|---|---:|
+| `k8s-prod-master` | `/dev/sdb1` | ext4 | `cebfa2c1-6c72-43c0-a57e-c0479971fb49` | 30 GiB |
+| `k8s-prod-w1` | `/dev/sdb1` | ext4 | `d4d621e7-9105-4be3-93e8-966dbc9e4959` | 30 GiB |
+| `k8s-prod-w2` | `/dev/sdb1` | ext4 | `5fd92091-112d-4f05-88da-a65934508931` | 30 GiB |
+
+The filesystem creation and UUIDs were verified with `lsblk -f` and `blkid` on all three nodes. **The filesystems are not yet mounted.** Next, create `/var/lib/longhorn` on each node, mount `/dev/disk/by-uuid/<UUID>` there, and configure UUID-based `/etc/fstab` entries. Verify the mount and available capacity on all nodes before preparing and applying the PROD Longhorn values. The DEV values file is a reference, not automatic proof that the same disk layout is suitable for PROD.
 
 Prepare a PROD-specific Longhorn values file with:
 - Production-approved disk path and node enrollment policy.
