@@ -4,7 +4,7 @@
 
 This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
 
-**Status:** network values and VM inventory recorded; PROD Kubernetes and platform services are not yet deployed. Commands in this guide are instructions, not evidence that a stage has completed.
+**Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB and the remaining platform services are still pending. The completed stages below reflect the observed cluster state; later stages remain instructions until verified.
 
 The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
 
@@ -107,7 +107,7 @@ sudo chown "$(id -u):$(id -g)" "$HOME/.kube/config"
 kubectl get nodes -o wide
 ```
 
-The control-plane node is expected to remain NotReady until Calico is installed.
+The control-plane node remained NotReady until Calico was installed; the PROD control plane is now Ready.
 
 ## 7. Stage 3: install Calico v3.33.1
 
@@ -116,18 +116,10 @@ Use the same Tigera Operator installation method validated in DEV. Run on `k8s-p
 ```bash
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/v3_projectcalico_org.yaml
 kubectl create -f https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/tigera-operator.yaml
-
-curl -LO https://raw.githubusercontent.com/projectcalico/calico/v3.33.1/manifests/custom-resources.yaml
-grep -n -A5 -B3 'cidr:' custom-resources.yaml
+kubectl apply -f config/prod/calico/custom-resources.yaml
 ```
 
-Inspect the downloaded custom resources. Set the default IPv4 pool CIDR to exactly `172.21.0.0/16`, matching the Pod CIDR passed to kubeadm. Do not apply the unmodified file if it still specifies the DEV pool or another range.
-
-Apply the reviewed file:
-
-```bash
-kubectl create -f custom-resources.yaml
-```
+The tracked PROD custom resource manifest sets the default IPv4 pool to exactly `172.21.0.0/16`, matching the Pod CIDR passed to kubeadm. Do not substitute the DEV pool.
 
 Wait for Tigera components to become available:
 
@@ -137,7 +129,7 @@ kubectl get pods -n calico-system -o wide
 kubectl get nodes -o wide
 ```
 
-Do not join workers until Calico is healthy and the control-plane node is Ready. Do not install a second CNI.
+The PROD installation was verified on 2026-12-11: all six reported Tigera status components were Available, and all three nodes became Ready with Calico node pods Running. Do not install a second CNI.
 
 ## 8. Stage 4: join PROD workers
 
@@ -157,7 +149,7 @@ kubectl get pods -A -o wide
 kubectl get --raw='/readyz?verbose'
 ```
 
-All three nodes must become Ready before continuing.
+All three PROD nodes joined successfully and were verified Ready on 2026-12-11.
 
 ## 9. Stage 5: install MetalLB
 
