@@ -267,31 +267,46 @@ Test-NetConnection 10.11.119.246 -Port 80
 
 DNS, HTTPS/TLS, namespace route restrictions, HTTPRoute attachment, and application response testing remain pending. Do not claim these are complete until separately configured and verified.
 
-## 12. Stage 8: deploy and harden PROD Vault
+## 12. Stage 8: install PROD Vault (initial Raft bootstrap)
 
-Use a separate PROD Vault deployment, namespace, storage, initialization, auth configuration, policies, and secret paths. Add the HashiCorp chart repository and inspect the pinned chart before deployment:
+**Initial PROD configuration committed (2026-12-11):** config/prod/vault-values.yaml defines HashiCorp Vault chart 0.35.0 / Vault 2.2.2 with three Integrated Raft replicas and 4 GiB Longhorn PVCs. It uses temporary internal HTTP (tls_disable = 1) to allow the initial cluster bootstrap before the certificate work is completed. This is a bootstrap configuration only, not an approved production security posture. Do not expose Vault outside the cluster or place production application secrets in it while TLS is disabled.
+
+The values file is committed to this infrastructure repository for configuration tracking. This repository is not an Argo CD source and must not be registered with Argo CD.
+
+Install from the repository root after confirming the file is present:
 
 ```bash
 helm repo add hashicorp https://helm.releases.hashicorp.com
 helm repo update
-helm show values hashicorp/vault --version "$(grep '^VAULT_CHART_VERSION=' versions.env | cut -d'=' -f2 | tr -d '"')" > /tmp/vault-chart-defaults.yaml
+
+helm upgrade --install vault hashicorp/vault \
+  --namespace vault \
+  --create-namespace \
+  --version 0.35.0 \
+  --values config/prod/vault-values.yaml
 ```
 
-Do not install Vault until a PROD-specific values file has been reviewed for TLS certificate mounting, listener TLS paths, Raft retry-join addresses, replica placement, storage class/size, audit configuration, and resource requests/limits. The DEV `config/dev/vault-values.yaml` intentionally uses HTTP and one Raft replica; it must not be used for PROD. Once the production values file and certificates are ready, install using `helm upgrade --install vault hashicorp/vault --namespace vault --create-namespace --version 0.35.0 --values config/prod/vault-values.yaml --wait --timeout 10m`. The referenced PROD Vault values file is a required pre-deployment artifact and is intentionally not fabricated before the TLS and Raft design is decided.
+The three Raft members use the Vault internal headless Service addresses in their retry_join configuration. After installation, verify that all three Pods and PVCs are created and inspect their node placement:
 
-Do not copy `config/dev/vault-values.yaml`: DEV uses a one-replica Raft server with `tls_disable = 1`, which is a lab configuration. PROD must have:
-- TLS enabled with trusted certificates and hostname validation.
-- A reviewed multi-node Raft/availability design appropriate to the available VMs and failure domains.
-- Dedicated persistent storage with tested recovery.
-- Audit logging and monitoring.
-- Encrypted off-cluster snapshots and a completed restore test.
-- Independently generated initialization/unseal or auto-unseal material.
-- Kubernetes auth configured against the PROD API server and PROD trust chain.
-- A least-privilege policy and auth role for the PROD ESO ServiceAccount only.
+```bash
+kubectl get pods -n vault -o wide
+kubectl get pvc -n vault
+kubectl get statefulset -n vault
+```
 
-A three-VM Kubernetes topology with one control-plane and two workers does not automatically provide Vault HA or storage failure-domain independence. Decide where Vault replicas run and what happens if a node or the shared storage layer fails before choosing replica count.
+Initialize only vault-0 after the StatefulSet is ready. Securely preserve the generated initialization output outside Git. Unseal the initial member, then verify that vault-1 and vault-2 join the same Raft cluster. Do not independently initialize the other members. Verify Raft peer membership and quorum before proceeding to ESO integration.
 
-Keep Vault private to required cluster/operations network paths. Do not expose Vault through the application Gateway. Do not store root tokens, unseal shares, private keys, or secret values in this repository.
+The three-node Kubernetes topology has one control-plane and two worker VMs. A three-member Vault Raft cluster provides Vault-level quorum across its members, but does not make the Kubernetes control plane highly available. Confirm replica placement across distinct nodes and understand the storage failure domains. Longhorn backup target configuration and restore testing are still pending.
+
+**Follow-up hardening required before production secrets or external access:**
+- Configure Vault listener TLS using certificates trusted by all intended clients and Raft peers. cert-manager is not part of this plan.
+- Ensure certificate SANs cover the Vault Service and peer DNS names actually used by clients and Raft.
+- Keep private keys, CA private key, root token, and unseal material out of Git.
+- Configure and verify audit logging, monitoring, and resource requests/limits.
+- Configure encrypted off-cluster Raft snapshots and complete a restore test.
+- Configure PROD Kubernetes auth, least-privilege policies, and the dedicated PROD ESO role only after TLS trust is established.
+
+The DEV config/dev/vault-values.yaml remains a one-replica lab configuration and is not the PROD configuration. Do not copy DEV Vault data, credentials, or initialization material into PROD.
 
 ## 13. Stage 9: install ESO and connect it to PROD Vault
 
