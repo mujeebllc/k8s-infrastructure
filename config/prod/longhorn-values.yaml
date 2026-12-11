@@ -8,7 +8,7 @@ persistence:
   defaultClass: true
   defaultClassReplicaCount: 3
   defaultFsType: ext4
-  reclaimPolicy: Delete
+  reclaimPolicy: Retain
   volumeBindingMode: Immediate
 
 global:
