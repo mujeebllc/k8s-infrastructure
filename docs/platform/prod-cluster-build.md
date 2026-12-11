@@ -269,7 +269,7 @@ DNS, HTTPS/TLS, namespace route restrictions, HTTPRoute attachment, and applicat
 
 ## 12. Stage 8: install PROD Vault (initial Raft bootstrap)
 
-**Initial PROD configuration committed (2026-12-11):** config/prod/vault/values.yaml defines HashiCorp Vault chart 0.35.0 / Vault 2.2.2 with three Integrated Raft replicas and 4 GiB Longhorn PVCs. It uses temporary internal HTTP (tls_disable = 1) to allow the initial cluster bootstrap before the certificate work is completed. This is a bootstrap configuration only, not an approved production security posture. Do not expose Vault outside the cluster or place production application secrets in it while TLS is disabled.
+**PROD Vault bootstrap verified (2026-12-11):** config/prod/vault/values.yaml deploys HashiCorp Vault chart 0.35.0 / Vault 2.2.2 with three Integrated Raft replicas and 4 GiB Longhorn PVCs. All three replicas were initialized as one cluster; `vault-0` is leader and `vault-1` and `vault-2` are followers, all voting members, as verified with `vault operator raft list-peers`. The replicas were unsealed using the original cluster unseal key shares. The listener still uses temporary internal HTTP (`tls_disable = 1`) for bootstrap. This is not an approved production security posture. Do not expose Vault outside the cluster or place production application secrets in it while TLS is disabled.
 
 The values file is committed to this infrastructure repository for configuration tracking. This repository is not an Argo CD source and must not be registered with Argo CD.
 
@@ -310,7 +310,7 @@ The DEV config/dev/vault-values.yaml remains a one-replica lab configuration and
 
 ## 13. Stage 9: install ESO and connect it to PROD Vault
 
-Install External Secrets Operator using the DEV-tested chart version 2.15.0 after compatibility review. The PROD Helm values and namespaced TokenRequest RBAC baseline are in `config/prod/external-secrets/`. Install and apply them:
+Install External Secrets Operator using the PROD-pinned chart version in `versions.env` (`PROD_EXTERNAL_SECRETS_CHART_VERSION=2.15.0`), selected from the DEV-tested release. Review compatibility before installation. The PROD Helm values and namespaced TokenRequest RBAC baseline are in `config/prod/external-secrets/`. Install and apply them:
 
 ```bash
 helm repo add external-secrets https://charts.external-secrets.io
@@ -320,7 +320,7 @@ helm upgrade --install external-secrets \\
   external-secrets/external-secrets \\
   --namespace external-secrets \\
   --create-namespace \\
-  --version 2.15.0 \\
+  --version "${PROD_EXTERNAL_SECRETS_CHART_VERSION}" \\
   --values config/prod/external-secrets/values.yaml \\
   --wait \\
   --timeout 5m
