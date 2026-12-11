@@ -326,14 +326,14 @@ The PVC was attached to `k8s-dev-w2` at the time of validation. This is an obser
 
 ## Scope and separation
 
-This section records the separate PROD implementation. The DEV configuration above is a reference only. Do not reuse DEV Vault data, initialization material, unseal keys, root token, Kubernetes auth mount, roles, policies, certificates, or ESO credentials in PROD.
+This section records the separate PROD implementation. DEV Vault data, initialization material, unseal keys, root token, Kubernetes auth mount, roles, policies, and ESO credentials must not be reused in PROD.
 
 The target flow is:
 
 ~~~text
 PROD Vault KV v2 (secret/)
         |
-        | Kubernetes authentication over TLS
+        | Kubernetes authentication
         v
 PROD External Secrets Operator
         |
@@ -342,7 +342,7 @@ PROD External Secrets Operator
 Kubernetes Secret in the workload namespace
 ~~~
 
-The PROD Vault listener must use TLS with a trusted internal CA before ESO is connected. The temporary HTTP listener is bootstrap-only. Vault must remain internal; do not expose its API through MetalLB or Envoy Gateway.
+The PROD Vault listener and ESO connection use internal Kubernetes networking over HTTP, as explicitly accepted by the operator for this environment. This traffic is not encrypted in transit. Vault remains internal and must not be exposed through MetalLB, Envoy Gateway, NodePort, ingress, or public DNS.
 
 ## Verified PROD baseline (2026-12-11)
 
@@ -354,177 +354,129 @@ The PROD Vault listener must use TLS with a trusted internal CA before ESO is co
 | Vault namespace | vault |
 | Vault topology | Three-member integrated Raft cluster |
 | Vault storage | Three 4Gi Longhorn PVCs |
-| Vault listener | Temporary internal HTTP, TLS not configured |
+| Vault listener | Internal HTTP, TLS disabled |
 | Vault state | Initialized, unsealed, active on vault-0 |
 | Raft membership | vault-0 leader; vault-1 and vault-2 voting followers |
+| KV engine | `secret/`, KV v2 enabled |
 | ESO chart | external-secrets 2.15.0 |
 | ESO namespace | external-secrets |
-| ESO controller | Running |
-| ESO certificate controller | Running |
-| ESO webhook | Running |
+| ESO workloads | Controller, certificate controller, and webhook running |
 | ESO CRDs | Registered, including ClusterSecretStore and ExternalSecret |
 
-The Vault status command on vault-0 reported initialized=true, sealed=false, HA enabled, and Raft committed/applied index 84. The Raft peer list confirmed three voting members: vault-0 (leader), vault-1 (follower), and vault-2 (follower).
+The ESO installation confirms the operator is deployed. It does not, by itself, confirm a Vault connection or secret synchronization.
 
-The ESO installation output on 2026-12-11 showed all three Pods 1/1 Running with zero restarts. The ESO CRDs were registered. This confirms ESO installation only; it does not confirm a Vault connection or secret synchronization.
-
-### Initial PROD secrets-engine inspection
-
-The authenticated `vault secrets list -detailed` output on vault-0 showed only these mounts:
-
-- `agent-registry/`
-- `cubbyhole/`
-- `identity/`
-- `sys/`
-
-There was no `secret/` mount during the initial inspection. KV v2 was subsequently enabled at `secret/` and verified on 2026-12-11. The verified mount reports type `kv` and option `version:2`.
-
-## PROD implementation progress
-
-### 1. Enable KV v2
+## 1. Enable KV v2
 
 **Status: complete and verified on 2026-12-11.**
 
-KV v2 was enabled at the PROD `secret/` mount. The subsequent authenticated `vault secrets list -detailed` output from vault-0 showed:
+The PROD `secret/` mount was enabled as KV v2. The authenticated `vault secrets list -detailed` output showed:
 
 ~~~text
 Path      Plugin   Options
 secret/   kv       map[version:2]
 ~~~
 
-This confirms the mount is a KV secrets engine using version 2. The initial inspection had shown no `secret/` mount, so there was no pre-existing engine at that path to replace. No secret values or credentials were included in the verification output.
+## 2. Internal HTTP transport decision
 
-### 2. Vault transport: internal HTTP (accepted trade-off)
+**Status: accepted by operator on 2026-12-11.**
 
-**Status: selected by operator on 2026-12-11.**
+PROD Vault uses `tls_disable = 1` and HTTP Raft retry-join addresses in `config/prod/vault/values.yaml`. ESO will connect to the internal active service at `http://vault-active.vault.svc:8200`.
 
-PROD Vault will remain reachable only through its internal Kubernetes service. The operator explicitly accepted HTTP for this internal lab environment, so Vault TLS will not be configured for this integration. The Helm values retain `tls_disable = 1` and HTTP Raft retry-join addresses.
-
-ESO will connect to the internal Vault service over HTTP. This means Vault API traffic, including authentication material and secret values, is **not encrypted in transit**. Internal-only service exposure reduces network reachability but does not provide cryptographic confidentiality or server identity verification against a compromised workload or node.
+This means Vault API traffic, including authentication material and secret values, is not encrypted in transit. Cluster-internal service exposure limits reachability but does not provide cryptographic confidentiality or server identity verification.
 
 Controls for this accepted trade-off:
 
+- Keep Vault as an internal ClusterIP service.
 - Do not expose Vault through MetalLB, Envoy Gateway, NodePort, ingress, or public DNS.
-- Keep the Vault service as ClusterIP and limit which workloads/namespaces can reach it using network controls where available.
-- Do not reuse this HTTP configuration for an internet-facing or untrusted network.
-- Revisit TLS before moving sensitive workloads or extending access beyond the trusted cluster environment.
+- Limit workload access to Vault using network controls where available.
+- Do not reuse this HTTP configuration on an internet-facing or untrusted network.
+- Revisit TLS before extending access beyond the trusted cluster environment.
 
-No Vault TLS certificates, TLS Secrets, or TLS listener changes are required for the selected design.
+No Vault TLS certificates, TLS Secrets, or TLS listener changes are part of this implementation.
 
-### 3. Configure PROD Kubernetes authentication and ESO authorization
+## 3. Configure PROD Kubernetes authentication and ESO authorization
 
-**Status: configuration committed; operator application and Vault configuration pending.**
+**Status: configured and authentication verified on 2026-12-11.**
 
 The PROD integration uses:
 
-- Vault Kubernetes auth mount: `prod-kubernetes`.
-- Vault policy: `prod-eso-read`.
-- Vault role: `eso-role`.
-- Bound ServiceAccount: `external-secrets` in namespace `external-secrets`.
-- Token audience: `vault`.
-- Read scope: `secret/data/prod-eso-demo/*` only, reserved for the integration smoke test.
+| Setting | Value |
+|---|---|
+| Vault Kubernetes auth mount | `prod-kubernetes/` |
+| Vault policy | `prod-eso-read` |
+| Vault role | `eso-role` |
+| Bound ServiceAccount | `external-secrets` |
+| ServiceAccount namespace | `external-secrets` |
+| Token audience | `vault` |
+| Token TTL | 1 hour |
+| Allowed KV v2 path | `secret/data/prod-eso-demo/*` |
 
-Committed files:
+Committed configuration:
 
 - `config/prod/vault/tokenreview-rbac.yaml`: binds the Vault ServiceAccount to `system:auth-delegator`.
-- `config/prod/vault/eso-policy.hcl`: read-only policy limited to the smoke-test prefix.
-- `config/prod/external-secrets/tokenrequest-rbac.yaml`: permits ESO to request its own short-lived ServiceAccount token.
+- `config/prod/vault/eso-policy.hcl`: read-only policy restricted to the smoke-test prefix.
+- `config/prod/external-secrets/tokenrequest-rbac.yaml`: grants ESO's controller ServiceAccount permission to create `serviceaccounts/token` in its own namespace.
 
-Apply the TokenReview binding and ensure the ESO TokenRequest Role is present:
+The applied Vault auth mount listing confirmed `prod-kubernetes/`. The role readback confirmed the bound ServiceAccount, namespace, `vault` audience, `prod-eso-read` policy, and 1-hour TTL. The policy readback confirmed only `secret/data/prod-eso-demo/*` has read capability.
 
-~~~bash
-kubectl apply -f config/prod/vault/tokenreview-rbac.yaml
-kubectl apply -f config/prod/external-secrets/tokenrequest-rbac.yaml
+An actual short-lived ServiceAccount token requested with audience `vault` successfully authenticated to `auth/prod-kubernetes/login`. The resulting Vault token lookup showed:
+
+~~~text
+path       auth/prod-kubernetes/login
+policies   [default prod-eso-read]
+type       service
+ttl        59m59s
 ~~~
 
-Copy the non-secret policy file into vault-0 and open an interactive shell:
+This verifies Vault Kubernetes authentication and policy assignment. It does not yet verify ESO's own controller-to-Vault synchronization.
+
+The Vault server ServiceAccount has a `system:auth-delegator` ClusterRoleBinding. The cluster showed both `prod-vault-server-auth-delegator` and `vault-server-binding` bindings; their presence was observed, but duplicate-binding cleanup is not part of this integration step.
+
+The Vault Kubernetes auth configuration uses the in-cluster Kubernetes API endpoint and Vault's own projected ServiceAccount token and CA. No static Vault token is configured in ESO.
+
+## 4. PROD ClusterSecretStore
+
+**Status: manifest committed; cluster application and readiness verification pending.**
+
+The committed manifest is `config/prod/external-secrets/vault-clustersecretstore.yaml`. It configures:
+
+- Internal Vault active service: `http://vault-active.vault.svc:8200`.
+- KV mount: `secret`, version `v2`.
+- Kubernetes auth mount: `prod-kubernetes`.
+- Vault role: `eso-role`.
+- ServiceAccount: `external-secrets` in namespace `external-secrets`.
+- Requested token audience: `vault`.
+
+Apply from the repository root with the PROD context selected:
 
 ~~~bash
-kubectl cp config/prod/vault/eso-policy.hcl vault/vault-0:/tmp/prod-eso-read.hcl
-kubectl exec -it -n vault vault-0 -- sh
+kubectl apply -f config/prod/external-secrets/vault-clustersecretstore.yaml
+kubectl get clustersecretstore vault-backend
+kubectl describe clustersecretstore vault-backend
 ~~~
 
-Inside the Vault pod, authenticate interactively. Never put the token in a command or paste it into chat:
+The store must report Ready before proceeding to the smoke test. Do not configure a static Vault token or administrative credential in the store.
 
-~~~bash
-export VAULT_ADDR=http://127.0.0.1:8200
-vault login
-vault auth list -format=table
-~~~
-
-If `prod-kubernetes/` is not listed, enable it:
-
-~~~bash
-vault auth enable -path=prod-kubernetes kubernetes
-~~~
-
-Configure Kubernetes auth using the Vault pod's own projected ServiceAccount token and CA. The Vault ServiceAccount has the TokenReview permission from the committed ClusterRoleBinding:
-
-~~~bash
-vault write auth/prod-kubernetes/config \
-  kubernetes_host="https://$KUBERNETES_SERVICE_HOST:$KUBERNETES_SERVICE_PORT"
-~~~
-
-Install the restricted policy and create the role:
-
-~~~bash
-vault policy write prod-eso-read /tmp/prod-eso-read.hcl
-
-vault write auth/prod-kubernetes/role/eso-role \
-  bound_service_account_names=external-secrets \
-  bound_service_account_namespaces=external-secrets \
-  audience=vault \
-  token_policies=prod-eso-read \
-  ttl=1h
-~~~
-
-Exit the pod shell:
-
-~~~bash
-exit
-~~~
-
-Verify the configuration without displaying credentials:
-
-~~~bash
-kubectl exec -n vault vault-0 -- sh -c 'export VAULT_ADDR=http://127.0.0.1:8200; vault auth list -format=table; vault read auth/prod-kubernetes/role/eso-role; vault policy read prod-eso-read'
-~~~
-
-The policy is deliberately restricted to the temporary smoke-test prefix. Application secret paths must be explicitly approved and added to policy scope before use. Do not grant broad access to `secret/*`.
-
-### 4. Configure ESO ClusterSecretStore
+## 5. End-to-end verification
 
 **Status: pending.**
 
-Create a PROD-specific ClusterSecretStore manifest under `config/prod/external-secrets/`. It must use:
+After `ClusterSecretStore/vault-backend` reports Ready:
 
-- Vault HTTPS service address internal to the PROD cluster.
-- KV mount `secret`, version `v2`.
-- Kubernetes auth mount `prod-kubernetes`.
-- Role `eso-role`.
-- PROD ESO ServiceAccount `external-secrets` in namespace `external-secrets`.
-- Trusted internal CA certificate.
-
-Do not store a Vault root token or static Vault token in the ClusterSecretStore. Do not point PROD ESO at the DEV Vault service.
-
-### 5. End-to-end verification
-
-**Status: pending.**
-
-After the store reports Ready/Valid:
-
-1. Write a non-sensitive test value to a dedicated test path in PROD KV v2.
-2. Apply a temporary ExternalSecret that reads only that path.
+1. Write a non-sensitive test value to a dedicated path under `secret/prod-eso-demo/` in PROD KV v2.
+2. Apply a temporary ExternalSecret that reads only that test path.
 3. Verify the ExternalSecret reports Ready and SecretSynced.
 4. Verify the target Kubernetes Secret exists without printing its data.
 5. Remove the temporary ExternalSecret, target Kubernetes Secret, and test KV entry.
-6. Record the exact verified results here.
+6. Record the actual synchronization result here.
+
+Do not expand `prod-eso-read` beyond the smoke-test prefix until application secret paths and access requirements are explicitly approved.
 
 ## Security and repository rules
 
 - Commit only non-secret manifests, policies, values, and operational documentation.
-- Never commit CA private keys, Vault TLS private keys, Vault unseal shares, root tokens, Kubernetes bearer tokens, or actual secret values.
-- The CA certificate may be distributed to workloads as public trust material, but its private key must remain outside the repository.
-- Keep Vault internal and require TLS for ESO.
+- Never commit Vault unseal shares, root tokens, Kubernetes bearer tokens, or actual secret values.
+- Never use a Vault administrative token for ESO.
+- Keep Vault internal. HTTP is an explicitly accepted environment trade-off, not encryption or a production security guarantee.
 - Do not claim the integration is complete until the ClusterSecretStore is Ready and an ExternalSecret has successfully synchronized a test value.
 - This repository is an infrastructure record, not an Argo CD application source.
