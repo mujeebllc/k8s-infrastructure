@@ -396,16 +396,75 @@ This confirms the mount is a KV secrets engine using version 2. The initial insp
 
 ### 2. Configure Vault TLS
 
-**Status: pending.**
+**Status: preparation in progress. No TLS changes have been applied to the running Vault StatefulSet.**
 
-- Create a private internal CA and a Vault server certificate with SANs matching the internal Vault service names used by clients.
-- Keep CA private key and Vault server private key outside Git.
-- Store the certificate and private key in a Kubernetes TLS Secret in namespace `vault`.
-- Mount the TLS Secret into every Vault server Pod using the Vault Helm chart's supported volumes and volumeMounts.
-- Update the Vault listener to use the certificate and private key paths and set `tls_disable = 0`.
-- Update Raft retry-join API addresses to use HTTPS and the certificate identity that will be validated.
-- Roll out the Vault StatefulSet carefully, one member at a time, preserving all existing PVCs and Raft data.
-- Verify TLS from an in-cluster client, verify all three Pods are unsealed, and verify all three Raft peers remain voting members.
+The PROD Vault release uses HashiCorp chart 0.35.0. Its supported server `volumes` and `volumeMounts` settings can mount a Kubernetes Secret into the Vault server container. The server's default StatefulSet update strategy is `OnDelete`, which allows controlled pod-by-pod replacement after the new pod template is installed.
+
+#### 2.1 Take a Raft snapshot before changing listener configuration
+
+The snapshot contains Vault's sensitive stored data and must remain outside Git and outside the repository directory. Run this from the PROD master. Authenticate interactively inside the Vault pod if the CLI does not already have a valid token:
+
+~~~bash
+kubectl exec -it -n vault vault-0 -- sh
+~~~
+
+Inside the pod shell:
+
+~~~bash
+export VAULT_ADDR=http://127.0.0.1:8200
+vault login
+vault operator raft snapshot save /tmp/prod-vault-pre-tls.snap
+exit
+~~~
+
+Back on the PROD master, copy the snapshot into a private backup directory and restrict its permissions:
+
+~~~bash
+mkdir -p "$HOME/vault-backups"
+chmod 700 "$HOME/vault-backups"
+kubectl cp vault/vault-0:/tmp/prod-vault-pre-tls.snap "$HOME/vault-backups/prod-vault-pre-tls.snap"
+chmod 600 "$HOME/vault-backups/prod-vault-pre-tls.snap"
+ls -lh "$HOME/vault-backups/prod-vault-pre-tls.snap"
+~~~
+
+Do not continue with the TLS rollout until the snapshot file exists on the PROD master. Do not commit, upload, or paste the snapshot.
+
+#### 2.2 Inspect the actual Vault service and advertised addresses
+
+Before issuing certificates, capture the service DNS names and the addresses configured in the running StatefulSet. These outputs contain no credentials:
+
+~~~bash
+kubectl get svc -n vault -o wide
+kubectl get pods -n vault -o wide
+kubectl get sts vault -n vault -o yaml | grep -n -A4 -B2 -E 'VAULT_API_ADDR|VAULT_CLUSTER_ADDR|api_addr|cluster_addr|retry_join'
+~~~
+
+Use the actual advertised API and cluster addresses when building certificate SANs. Do not assume the Kubernetes cluster domain or pod IPs. The certificate must validate the names Vault actually uses for API access, Raft retry-join, and inter-node cluster traffic.
+
+#### 2.3 TLS implementation design
+
+The TLS Secret will be named `vault-tls` in namespace `vault`, with these keys:
+
+- `tls.crt`: Vault server certificate, including the issuing CA chain as required.
+- `tls.key`: Vault server private key.
+- `ca.crt`: public internal CA certificate used by Vault CLI and in-cluster clients to validate the server certificate.
+
+Generate the CA private key and Vault server private key on a secured administration host, not in the repository. Keep both private keys outside Git. Create the Kubernetes Secret from those local files only after the certificate SAN list has been checked against the live addresses.
+
+The Helm values change will use the chart's supported `server.volumes` and `server.volumeMounts` fields to mount `vault-tls` read-only. Vault's listener will set `tls_disable = 0`, use the mounted `tls.crt` and `tls.key`, and use the CA bundle for outbound TLS verification through `VAULT_CACERT`. Raft retry-join URLs will be changed to HTTPS and use certificate-covered DNS names.
+
+Do not set `tls_client_ca_file` unless mutual TLS client-certificate authentication is intentionally required. Server-side CA trust for Vault's outbound HTTPS connections is configured separately.
+
+#### 2.4 Controlled rollout and verification
+
+The Vault Helm chart's server StatefulSet uses an `OnDelete` update strategy by default. After the TLS Secret exists and the chart values have been rendered and reviewed:
+
+1. Render the chart with `helm template` and inspect the resulting StatefulSet before applying.
+2. Apply the Helm values change without deleting or recreating any PVC.
+3. Replace one Vault pod at a time, waiting for it to become Ready and unsealed before moving to the next member.
+4. Verify the Raft peer list after each replacement and retain at least two healthy voting members.
+5. Verify HTTPS certificate validation from an in-cluster client using `ca.crt`.
+6. Confirm all three Vault pods are Ready and unsealed and all three Raft peers are voting members.
 
 Do not run `vault operator init` again. Do not delete or recreate the Vault PVCs. Do not proceed to ESO authentication until the Vault HTTPS endpoint and CA trust have been verified.
 
