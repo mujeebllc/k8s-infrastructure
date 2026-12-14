@@ -38,7 +38,8 @@ kubectl get nodes -o wide
 
 Load the pinned chart version:
 
-```source versions.env
+```bash
+source versions.env
 printf 'cert-manager chart: %s\n' "$CERT_MANAGER_CHART_VERSION"
 ```
 
