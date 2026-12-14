@@ -1,0 +1,5 @@
+# cert-manager DEV Helm values.
+# Chart version is pinned in versions.env.
+# Install and manage cert-manager as a separate infrastructure stage.
+crds:
+  enabled: true

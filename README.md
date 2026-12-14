@@ -97,6 +97,7 @@ The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and 
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
+- [cert-manager for DEV](docs/security/cert-manager.md): configuration prepared for DEV-only compatibility validation on Kubernetes 1.37.4; not yet installed or validated.
 - [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Vault Kubernetes auth, the least-privilege ESO policy/role, and ClusterSecretStore are configured. The end-to-end Vault-to-ESO smoke test was completed and its temporary resources were subsequently removed. See the guide for configuration and verification details.
 - [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 - [PROD cluster build guide](docs/platform/prod-cluster-build.md): confirmed three-node topology, selected Pod/Service CIDRs, and ordered kubeadm, Calico, MetalLB, Longhorn, Gateway, Vault, ESO, and Argo CD installation procedure. PROD stages remain pending until verified live.
@@ -168,6 +169,7 @@ The containerd installer backs up an existing /etc/containerd/config.toml before
 - CONTAINERD_PACKAGE_VERSION optionally pins the exact containerd.io package version.
 - CALICO_VERSION records the Calico release validated in DEV and used as the PROD baseline.
 - Component chart and release versions are recorded in versions.env.
+- `CERT_MANAGER_CHART_VERSION` pins the cert-manager Helm chart selected for DEV-only compatibility validation; it is not yet a production-approved version.
 
 ## Not Yet Implemented
 
@@ -177,7 +179,6 @@ The current scripts do not:
 - Install Calico, MetalLB, Longhorn, Envoy Gateway, Vault, ESO, or Argo CD automatically as part of node bootstrap.
 - Configure Gateway API routes for application workloads.
 - Automate Vault Kubernetes auth, ESO policy/role, ClusterSecretStore, or ESO synchronization as part of node bootstrap. These are separate infrastructure stages documented in the Vault/ESO guide.
-- Install cert-manager.
 - Deploy monitoring and logging.
 
 Cluster components are installed and managed as separate infrastructure stages. The configuration files and documentation record those stages; they are not automatically applied by the node bootstrap scripts.
