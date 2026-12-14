@@ -42,19 +42,19 @@ Load the pinned chart version:
 
 ```bash
 source versions.env
-printf 'cert-manager chart: %s\\n' "$CERT_MANAGER_CHART_VERSION"
+printf 'cert-manager chart: %s\n' "$CERT_MANAGER_CHART_VERSION"
 ```
 
 Confirm that the displayed version matches the version committed in this repository. Then install:
 
 ```bash
-helm upgrade --install cert-manager \\
-  oci://quay.io/jetstack/charts/cert-manager \\
-  --version "$CERT_MANAGER_CHART_VERSION" \\
-  --namespace cert-manager \\
-  --create-namespace \\
-  --values config/dev/cert-manager/values.yaml \\
-  --wait \\
+helm upgrade --install cert-manager \
+  oci://quay.io/jetstack/charts/cert-manager \
+  --version "$CERT_MANAGER_CHART_VERSION" \
+  --namespace cert-manager \
+  --create-namespace \
+  --values config/dev/cert-manager/values.yaml \
+  --wait \
   --timeout 5m
 ```
 
@@ -105,9 +105,9 @@ kubectl get crds | grep cert-manager
 Wait for all cert-manager deployments to become Available:
 
 ```bash
-kubectl wait --namespace cert-manager \\
-  --for=condition=Available deployment \\
-  --all \\
+kubectl wait --namespace cert-manager \
+  --for=condition=Available deployment \
+  --all \
   --timeout=5m
 ```
 
