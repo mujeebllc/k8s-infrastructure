@@ -21,7 +21,9 @@ Therefore:
 
 ## Configuration
 
-The Helm values are maintained at `config/dev/cert-manager/values.yaml`. The chart version is maintained in the repository-root `versions.env`.
+- Helm values: `config/dev/cert-manager/values.yaml`.
+- Issuer and root CA resources: `config/dev/cert-manager/issuers.yaml`.
+- Chart version: `CERT_MANAGER_CHART_VERSION` in the repository-root `versions.env`.
 
 The chart manages its CRDs through Helm with `crds.enabled: true`. Do not separately apply cert-manager CRD manifests.
 
@@ -58,6 +60,39 @@ helm upgrade --install cert-manager \
 
 This command is the documented installation procedure. Do not install from an unpinned tag or by applying remote manifests directly.
 
+## Bootstrap the DEV CA
+
+Apply the committed issuer configuration only after cert-manager is installed and its deployments are Available:
+
+```bash
+kubectl apply -f config/dev/cert-manager/issuers.yaml
+```
+
+The manifest creates these resources in order:
+
+1. `ClusterIssuer/selfsigned-bootstrap`: bootstrap signer used only to issue the root CA certificate.
+2. `Certificate/dev-root-ca` in namespace `cert-manager`: creates the root CA certificate and private key in Secret `dev-root-ca`.
+3. `ClusterIssuer/dev-ca`: uses that Secret as its CA signing identity for subsequent DEV certificates.
+
+The CA Secret is intentionally generated in-cluster. Do not export it into Git, commit it, or copy its private key into application repositories. The root certificate is a trust anchor; clients that need to trust certificates issued by `dev-ca` must receive the public root certificate through a deliberate trust-distribution process.
+
+Verify bootstrap completion:
+
+```bash
+kubectl get clusterissuer selfsigned-bootstrap dev-ca
+kubectl get certificate dev-root-ca -n cert-manager
+kubectl describe certificate dev-root-ca -n cert-manager
+kubectl get secret dev-root-ca -n cert-manager
+```
+
+Expected state:
+
+- Both ClusterIssuers show `Ready=True`.
+- Certificate `dev-root-ca` shows `Ready=True`.
+- Secret `dev-root-ca` exists and contains `tls.crt` and `tls.key`.
+
+Do not proceed to workload certificates unless these conditions are met.
+
 ## Verify installation
 
 ```bash
@@ -90,10 +125,11 @@ Before cert-manager is considered validated on this Kubernetes version, verify:
 
 1. All cert-manager deployments become Available.
 2. The cert-manager CRDs are registered and established.
-3. A test issuer reaches Ready.
-4. A test Certificate reaches Ready and creates its TLS Secret.
-5. Envoy Gateway successfully serves HTTPS using that Secret.
-6. Certificate renewal is demonstrated or its renewal behavior is otherwise verified.
+3. Both bootstrap and CA ClusterIssuers reach Ready.
+4. The root CA Certificate reaches Ready and creates its TLS Secret.
+5. A test leaf Certificate reaches Ready and creates its TLS Secret.
+6. Envoy Gateway successfully serves HTTPS using the intended Secret.
+7. Certificate renewal is demonstrated or its renewal behavior is otherwise verified.
 
 Record actual command output and dates here after testing. Do not mark these criteria complete before observing the results.
 
@@ -101,6 +137,6 @@ Record actual command output and dates here after testing. Do not mark these cri
 
 - This stage does not change the existing Envoy Gateway HTTP listener.
 - This stage does not configure Vault TLS or change the current Vault/ESO transport decision.
-- No ClusterIssuer, ACME account, DNS credentials, or private keys are committed in this stage.
+- No ACME account, DNS credentials, or private keys are committed.
 - No cert-manager resources are deployed to PROD by this configuration.
 - This repository remains an infrastructure configuration and operations record, not an Argo CD application source.

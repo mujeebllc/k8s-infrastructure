@@ -1,0 +1,41 @@
+# DEV certificate authority bootstrap.
+# The root CA private key is generated and stored in the cert-manager namespace.
+# Never commit the generated Secret or private key.
+
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: selfsigned-bootstrap
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dev-root-ca
+  namespace: cert-manager
+spec:
+  isCA: true
+  commonName: DEV Kubernetes Root CA
+  secretName: dev-root-ca
+  duration: 87600h # 10 years
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    rotationPolicy: Never
+  usages:
+    - cert sign
+    - crl sign
+    - digital signature
+  issuerRef:
+    name: selfsigned-bootstrap
+    kind: ClusterIssuer
+    group: cert-manager.io
+---
+apiVersion: cert-manager.io/v1
+kind: ClusterIssuer
+metadata:
+  name: dev-ca
+spec:
+  ca:
+    secretName: dev-root-ca
