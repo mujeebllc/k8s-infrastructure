@@ -14,6 +14,12 @@ server:
   nodeSelector:
     kubernetes.io/hostname: k8s-dev-master
 
+  # Allow Vault to run on the control-plane node while its NoSchedule taint is enabled.
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
   dataStorage:
     enabled: true
     size: 4Gi
