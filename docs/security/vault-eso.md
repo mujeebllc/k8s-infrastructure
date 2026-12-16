@@ -484,3 +484,70 @@ Do not expand `prod-eso-read` beyond the smoke-test prefix until application sec
 - Keep Vault internal. HTTP is an explicitly accepted environment trade-off, not encryption or a production security guarantee.
 - The PROD end-to-end smoke test succeeded. Keep the read policy restricted to the dedicated test prefix until application secret paths and access requirements are explicitly approved.
 - This repository is an infrastructure record, not an Argo CD application source.
+
+## DEV PostgreSQL workload
+
+### Design
+
+The DEV PostgreSQL workload is maintained separately from the cluster infrastructure components under `config/dev/postgres/`. It is a single-replica StatefulSet using the official PostgreSQL 18.7 image.
+
+| Setting | Configuration |
+|---|---|
+| Namespace | `database` |
+| Workload | StatefulSet `postgres`, one replica |
+| Image | `postgres:18.7` |
+| PostgreSQL superuser | `postgres` (image default) |
+| Credential | Only `POSTGRES_PASSWORD`, sourced from ESO |
+| Vault KV v2 path | `secret/dev/postgres` |
+| ExternalSecret | `postgres-secret` |
+| Kubernetes Secret | `database/postgres-secret` |
+| Client Service | `postgres.database.svc:5432` (ClusterIP) |
+| Headless Service | `postgres-headless.database.svc:5432` |
+| Persistent storage | 10Gi Longhorn PVC, StatefulSet volume claim |
+| PostgreSQL 18 data mount | `/var/lib/postgresql` |
+
+The Longhorn StorageClass is configured in `config/dev/longhorn-values.yaml` with three replicas. The PostgreSQL PVC explicitly uses the `longhorn` StorageClass. PostgreSQL 18 uses a versioned data directory under `/var/lib/postgresql`; the volume is mounted at that parent directory to preserve the official image's PostgreSQL 18 layout.
+
+The PostgreSQL superuser password is not stored in Git. Vault KV v2 is the source of truth. The DEV `eso-read` policy permits ESO to read the existing integration-test path and the single PostgreSQL credential path `secret/data/dev/postgres`. It does not grant access to all DEV secrets.
+
+### Repository manifests
+
+- `config/dev/postgres/namespace.yaml`: creates the workload namespace.
+- `config/dev/postgres/external-secret.yaml`: synchronizes only `POSTGRES_PASSWORD` from Vault into `database/postgres-secret`.
+- `config/dev/postgres/postgres.yaml`: creates the client and headless Services and the PostgreSQL StatefulSet with a Longhorn-backed PVC.
+
+### Provision the Vault value
+
+After updating the Vault `eso-read` policy from `config/dev/vault-eso-policy.hcl`, write the credential to the existing DEV KV v2 mount. Run this from an authenticated Vault CLI session; do not put the actual password in a command argument or repository file:
+
+```bash
+read -rsp "PostgreSQL superuser password: " POSTGRES_PASSWORD
+echo
+vault kv put secret/dev/postgres POSTGRES_PASSWORD="$POSTGRES_PASSWORD"
+unset POSTGRES_PASSWORD
+```
+
+The policy must be reloaded in Vault after it is changed in Git. The existing Kubernetes auth role `eso-role` already attaches the `eso-read` policy, so the role itself does not need to change.
+
+### Apply and verify
+
+With the DEV Kubernetes context selected, apply the namespace, then the ExternalSecret. Wait until ESO reports the ExternalSecret as Ready before applying the StatefulSet:
+
+```bash
+kubectl apply -f config/dev/postgres/namespace.yaml
+kubectl apply -f config/dev/postgres/external-secret.yaml
+kubectl get externalsecret postgres-secret -n database
+kubectl get secret postgres-secret -n database
+kubectl apply -f config/dev/postgres/postgres.yaml
+```
+
+Verify the workload and persistent volume:
+
+```bash
+kubectl get pods,pvc,svc -n database
+kubectl exec -n database postgres-0 -- psql -U postgres -d postgres -c "SELECT version();"
+```
+
+The official image consumes `POSTGRES_PASSWORD` only during initialization of an empty data directory. Updating the Vault value and synchronized Kubernetes Secret does not rotate the password inside an already-initialized PostgreSQL data directory. Password rotation must also be performed in PostgreSQL.
+
+This repository change defines the desired DEV configuration. Applying these manifests and updating the live Vault policy/value are separate operational actions.
