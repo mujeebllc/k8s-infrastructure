@@ -8,7 +8,7 @@
 
 The rebuild must follow the committed PROD configuration and the ordered procedures in [the PROD cluster build guide](../platform/prod-cluster-build.md). Do not improvise values from DEV or from the failed live cluster.
 
-The existing cluster's exact current health and workload state are not asserted here. Treat the 2026-12-11 build record as historical evidence of what was installed and verified before the later incident, not proof of current health.
+The existing cluster's exact current health and workload state are not asserted here. Treat the 2026-12-11 build record as historical evidence of what was installed and verified before the later incident, not proof of current health. The PROD status subsection in the DEV-to-PROD rollout guide contains older pre-deployment wording and is superseded by this dated status record: PROD was deployed and verified on 2026-12-11; its post-incident state is currently unverified.
 
 ## 2. Why the rebuild decision was made
 
