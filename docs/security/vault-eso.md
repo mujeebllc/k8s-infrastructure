@@ -320,6 +320,44 @@ The PVC was attached to `k8s-dev-w2` at the time of validation. This is an obser
 - This repository is an infrastructure record. It is not an Argo CD source and must not be registered as an Argo CD application repository.
 
 
+### DEV storage I/O incident and Vault recovery (2026-12-16)
+
+**Status: Vault recovered, unsealed, and running on `k8s-dev-master`.** The placement is an operational safeguard following the storage incident, not a permanent HA or failover design.
+
+#### Observed failure
+
+- The `k8s-dev-w2` kernel reported SCSI medium errors and unrecovered write errors on its Longhorn-backed block device.
+- EXT4 reported journal and metadata write failures and remounted the affected filesystem read-only.
+- Vault then failed to open its integrated Raft Bolt database because `/vault/data` was on a read-only filesystem.
+- The DEV control plane, including etcd/API availability, also experienced disruption during the same storage I/O incident and subsequently recovered. This is recorded as correlated impact; it does not by itself establish etcd data corruption.
+
+#### Recovery performed
+
+1. Scaled the Vault StatefulSet to zero and confirmed the Longhorn volume was detached with its engine and replicas stopped.
+2. Used a temporary Longhorn `VolumeAttachment` ticket to attach the existing PVC volume to `k8s-dev-master`. No PVC or replica was intentionally deleted, and Vault was not reinitialized.
+3. Ran a read-only `e2fsck` check. It reported a one-block free-count mismatch.
+4. Ran interactive `e2fsck -f`, which recovered the journal and corrected the free-block count.
+5. Re-ran `e2fsck -fn`; all five passes completed without reporting filesystem inconsistencies.
+6. Removed the temporary manual attachment ticket. Kubernetes CSI then created its own attachment ticket targeting `k8s-dev-master`.
+7. Started Vault on the master and completed interactive unseal/login.
+
+#### Scheduling policy
+
+The committed Helm values in `config/dev/vault-values.yaml` pin the Vault server to:
+
+~~~yaml
+server:
+  nodeSelector:
+    kubernetes.io/hostname: k8s-dev-master
+~~~
+
+This prevents the single Vault StatefulSet from automatically returning to `k8s-dev-w2` while its storage I/O fault remains unresolved. The master was untainted during recovery so the Vault pod could schedule there. If the control-plane `NoSchedule` taint is restored, add an explicit matching toleration to the Vault Helm values before expecting the pod to schedule; do not remove the node selector as a workaround.
+
+Keep Vault on the master until W2 storage health is independently established. Do not move the PVC back to W2 based only on Longhorn replica state or a `healthy` robustness label. Reconsider placement only after the underlying device and filesystem have been validated and the node has remained free of I/O errors.
+
+This is a single-node Vault Raft deployment. Longhorn's three replicas do not make Vault itself highly available and are not a substitute for Vault snapshots or off-cluster backups. Do not run `vault operator init` against this existing Vault data. Keep unseal shares, root tokens, and secret values outside this repository.
+
+
 ---
 
 # PROD Vault and External Secrets Operator integration
