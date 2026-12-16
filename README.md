@@ -73,7 +73,7 @@ sudo bash scripts/common/04-validate-node.sh
 
 DEV is the reference implementation: infrastructure changes are installed and validated there first. PROD follows the approved DEV architecture and tested procedures, but uses independent cluster resources, addresses, storage, TLS, Vault initialization material, authentication identities, and secret values. DEV success does not by itself constitute production approval.
 
-The PROD VM inventory and selected cluster CIDRs are now recorded in `config/prod/`. PROD Kubernetes and platform services remain **not deployed**. Follow the [PROD cluster build guide](docs/platform/prod-cluster-build.md) for the ordered installation procedure and [DEV-to-PROD infrastructure rollout guide](docs/platform/dev-to-prod-runbook.md) for promotion, separation, and acceptance rules.
+PROD has a recorded three-node inventory and repository-defined network plan. The PROD cluster was previously built and its components were verified on 2026-12-11. A later intermittent etcd/control-plane incident is documented; current live health must not be inferred from the historical build record. The operator has decided to rebuild PROD from this repository. Follow the [PROD rebuild plan](docs/operations/prod-rebuild-plan-2026-12-16.md), then use the [PROD cluster build guide](docs/platform/prod-cluster-build.md) for the ordered installation procedure and the [DEV-to-PROD infrastructure rollout guide](docs/platform/dev-to-prod-runbook.md) for promotion, separation, and acceptance rules. No destructive reset or data wipe is authorized merely by these documents.
 
 ## Confirmed PROD network plan
 
@@ -88,20 +88,21 @@ The PROD VM inventory and selected cluster CIDRs are now recorded in `config/pro
 | Pod CIDR / Calico pool | `172.21.0.0/16` |
 | Service CIDR | `10.112.0.0/12` |
 
-The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and `10.96.0.0/12`). The upstream routed/VPN network overlap review is still required before `kubeadm init`. The PROD MetalLB pool is intentionally not selected; reserve a separate unused range and do not reuse DEV's `10.11.119.8-10.11.119.12` pool.
+The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and `10.96.0.0/12`). The upstream routed/VPN network overlap review is still required before `kubeadm init`. The PROD MetalLB pool `10.11.119.246-10.11.119.250` is recorded in the PROD configuration; verify that it remains reserved and unused before applying it.
 
 ## Infrastructure Guides and DEV status
 
 - [DEV cluster topology](docs/architecture/cluster-topology.md).
 - [DEV cluster recovery record (2026-12-10)](docs/operations/cluster-recovery-2026-12-10.md): post-outage etcd/API server investigation, observed storage latency, recovery checks, and verified cluster health.
-- [PROD etcd/control-plane incident (2026-12-15)](docs/operations/prod-etcd-control-plane-incident-2026-12-15.md): open incident record; etcd WAL sync delay, API server timeouts, investigation already completed, and recovery explicitly not yet confirmed.
+- [PROD etcd/control-plane incident (2026-12-15, updated 2026-12-16)](docs/operations/prod-etcd-control-plane-incident-2026-12-15.md): intermittent etcd Raft/WAL delays, API-server timeouts, downstream lease failures, completed investigation and unresolved root cause.
+- [PROD rebuild plan (2026-12-16)](docs/operations/prod-rebuild-plan-2026-12-16.md): repository-based rebuild decision, data-preservation gates, phased rebuild and acceptance criteria.
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
 - [cert-manager for DEV](docs/security/cert-manager.md): v1.21.3 deployed and healthy; DEV self-signed root CA and CA ClusterIssuer configuration is committed for bootstrap validation. Kubernetes 1.37 compatibility remains a DEV-only evaluation and is not approved for PROD.
 - [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Vault Kubernetes auth, the least-privilege ESO policy/role, and ClusterSecretStore are configured. The end-to-end Vault-to-ESO smoke test was completed and its temporary resources were subsequently removed. See the guide for configuration and verification details.
 - [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
-- [PROD cluster build guide](docs/platform/prod-cluster-build.md): confirmed three-node topology, selected Pod/Service CIDRs, and ordered kubeadm, Calico, MetalLB, Longhorn, Gateway, Vault, ESO, and Argo CD installation procedure. PROD stages remain pending until verified live.
+- [PROD cluster build guide](docs/platform/prod-cluster-build.md): historical 2026-12-11 deployment record and ordered kubeadm, Calico, MetalLB, Longhorn, Gateway, Vault, ESO, and Argo CD installation procedure. Consult the rebuild plan for the current rebuild decision and data-retention gates.
 
 ## Deploy Argo CD in DEV
 
