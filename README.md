@@ -94,6 +94,7 @@ The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and 
 
 - [DEV cluster topology](docs/architecture/cluster-topology.md).
 - [DEV cluster recovery record (2026-12-10)](docs/operations/cluster-recovery-2026-12-10.md): post-outage etcd/API server investigation, observed storage latency, recovery checks, and verified cluster health.
+- [PROD etcd/control-plane incident (2026-12-15)](docs/operations/prod-etcd-control-plane-incident-2026-12-15.md): open incident record; etcd WAL sync delay, API server timeouts, investigation already completed, and recovery explicitly not yet confirmed.
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
