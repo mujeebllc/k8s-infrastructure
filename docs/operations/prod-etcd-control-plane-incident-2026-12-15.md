@@ -2,11 +2,13 @@
 
 ## Status
 
-**Open. PROD has not been recovered.**
+**Open. Rebuild decision made on 2026-12-16; rebuild has not been executed or verified.**
 
-This record is intentionally not a recovery report. The operator explicitly corrected an earlier assistant statement that the cluster had recovered: the graceful VM restart did not restore the PROD cluster to a confirmed healthy state. Do not describe PROD as recovered or healthy until the operator verifies the control plane and workloads.
+The operator has decided to rebuild PROD using `mujeebllc/k8s-infrastructure` as the source of truth, rather than continue open-ended investigation. The controlled rebuild plan is [PROD Kubernetes Rebuild Plan — 2026-12-16](./prod-rebuild-plan-2026-12-16.md).
 
-No `kubeadm reset`, etcd reinitialization, API server restart, or other destructive rebuild action is authorized by this record.
+This incident record is not a recovery report. Do not describe PROD as recovered or healthy until the operator verifies the replacement control plane, workloads, persistent data and required services.
+
+No destructive reset, etcd deletion, disk formatting, Longhorn cleanup, or VM recreation has been performed by this documentation update. Execution requires a reviewed maintenance window and explicit data-retention decisions.
 
 ## Environment
 
@@ -17,23 +19,52 @@ No `kubeadm reset`, etcd reinitialization, API server restart, or other destruct
 - Workers: `k8s-prod-w1` — `10.11.119.6`; `k8s-prod-w2` — `10.11.119.7`
 - Topology: one control-plane node and two workers; etcd is a single-member static-pod deployment.
 - etcd data directory: `/var/lib/etcd`, on the control-plane VM's `/dev/sda1` ext4 filesystem.
-- Longhorn data disk: `/dev/sdb1`; this is separate from the etcd data filesystem.
-- Proxmox VM storage: PROD VM disks are on SSD-backed `ssd1TB` LVM-thin storage; DEV VM disks are on HDD-backed storage.
+- Longhorn data disk: `/dev/sdb1`; separate from the etcd data filesystem and mounted at `/var/lib/longhorn`.
+- PROD VM disks are on SSD-backed `ssd1TB` LVM-thin storage; DEV VM disks are on HDD-backed storage.
 
 ## Confirmed incident evidence
 
-All times below are UTC on 2026-12-15.
+All times below are UTC.
 
-1. etcd logged a slow WAL `fdatasync` at approximately **11:55:06.217**, with a measured duration of **5.501861184 seconds** (the configured warning threshold was 1 second).
-2. etcd linearizable reads, MVCC range operations and transactions also showed multi-second delays. A later degraded period included range operations around 2.13–2.34 seconds and a LeaseGrant around 3.28 seconds.
-3. The API server's etcd-backed operations timed out, including errors containing `etcdserver: request timed out`, DeadlineExceeded and context cancellation.
-4. A kubelet event recorded an API server liveness-probe failure (HTTP 500); the event references the etcd request timeout.
-5. Around 11:55:14, kubelet reported multiple system containers in CrashLoopBackOff, including `kube-controller-manager` and several networking/storage components. This shows a wider disruption, not an isolated controller-manager symptom.
-6. A separately inspected `--previous` controller-manager log showed a lease-renewal failure around **12:51:57**, which is later than the original 11:55 event. It must not be used as proof of the controller-manager's exact exit cause at 11:55.
+### 2026-12-15
+
+1. etcd logged a slow WAL `fdatasync` at approximately **11:55:06.217**, duration **5.501861184 seconds** (configured warning threshold: 1 second).
+2. etcd linearizable reads, MVCC range operations and transactions also showed multi-second delays. A later degraded period included Range operations around 2.13–2.34 seconds and a LeaseGrant around 3.28 seconds.
+3. API-server etcd-backed operations timed out, including `etcdserver: request timed out`, DeadlineExceeded and context cancellation.
+4. A kubelet event recorded an API-server liveness-probe failure (HTTP 500) referencing an etcd request timeout.
+5. Around 11:55:14, kubelet reported multiple system containers in CrashLoopBackOff, including kube-controller-manager and networking/storage components. This was a wider disruption, not an isolated controller-manager symptom.
+6. A separately inspected `--previous` controller-manager log showed a lease-renewal failure around 12:51:57. This is later than the original 11:55 event and is not proof of the controller-manager's exact exit cause at 11:55.
+
+### 2026-12-16
+
+1. At approximately **06:20:46–06:21:03**, API-server etcd-backed KV/Range and KV/Txn requests timed out with DeadlineExceeded, context cancellation and `etcdserver: request timed out`. Scheduler, controller-manager and Tigera Operator subsequently failed lease renewals and lost leadership.
+2. At approximately **07:21:30–07:21:58**, etcd logged WAL `fdatasync` delays including 2.18s, 4.65s and 22.88s. A ReadIndex timeout and registry Range requests taking approximately 7–14 seconds followed. The etcd readiness endpoint returned HTTP 503 because a linearizable read timed out.
+3. At approximately **07:40–07:48**, API-server etcd requests and etcd Range/ReadIndex operations again showed multi-second delays. WAL sync warnings included approximately 2.98s, 1.73s and 6.88s.
+4. At approximately **08:13:03–08:13:19**, etcd Range traces took approximately 13.9–15.9 seconds. Almost all recorded duration was in `agreement among raft nodes before linearized reading`; in-memory index lookup was only tens of milliseconds. A WAL segment creation message at 08:13:22 is not, by itself, evidence of a WAL sync failure.
+5. At approximately **08:27:26**, API-server handlers timed out and canceled etcd KV/Range and KV/Txn requests. Some etcd requests returned `Unavailable: etcdserver: request timed out` or DeadlineExceeded. In etcd traces from the same episode, Range operations took approximately 1.7–9.98 seconds, with the trace step `agreement among raft nodes before linearized reading` accounting for almost all of the delay. Transactions took approximately 1.56–3.67 seconds.
+6. Controller-manager, scheduler, Tigera Operator, Longhorn Global Manager and Envoy Gateway lease-renewal failures occurred as downstream effects of API-server request timeouts. These are not evidence of independent application failures or an etcd Pod restart.
+7. The 08:27 etcd excerpt did **not** contain a slow `fdatasync` warning. That specific episode cannot be attributed directly to WAL sync from the available excerpt.
+8. In a separate episode around **08:33**, slow WAL `fdatasync` warnings of approximately 2.11s and 5.72s aligned closely with `linearizableReadLoop` waits for ReadIndex responses. Later examples around 08:33:48–08:33:53 showed similar timing. This is strong temporal correlation, but does not prove whether WAL persistence blocks ReadIndex progress or another internal delay affects both.
+9. A metrics sample from approximately **08:49:30–08:50:30** showed normal average WAL/backend commit activity and no new histogram observations above 1.024 seconds during that sampled minute. This was after the 08:27 disruption and does not describe the incident window. It supports an intermittent rather than continuously degraded pattern.
+
+## Causal interpretation
+
+**Confirmed immediate failure path:**
+
+1. etcd Raft-backed linearizable reads and transaction processing experience multi-second delays.
+2. API-server etcd-backed requests wait, then time out or are canceled.
+3. API-server handlers and Lease operations fail.
+4. Controllers and operators fail lease renewal and stop leading; kubelet restarts affected containers.
+
+The control-plane/operator restarts are downstream symptoms of API-server/etcd request failures. They are not evidence that etcd itself restarted.
+
+**Strongly correlated but not proven causal:** slow WAL `fdatasync` and ReadIndex/linearizable-read delays coincide in the 08:33 episode.
+
+**Not established:** the internal etcd mechanism that causes the intermittent delay, and whether WAL persistence directly blocks Raft progress or both are affected by another etcd execution delay. The 08:27 excerpt has no slow-`fdatasync` warning, so the two episodes must not be collapsed into a single proven WAL-root-cause claim.
 
 ## Investigation completed
 
-The operator and assistant investigated the incident using existing guest-level evidence. The following work has already been performed and should not be repeated without a specific new hypothesis:
+The operator and assistant already investigated the following. Do not repeat these checks without a specific new hypothesis:
 
 - CPU utilization, steal and I/O pressure sampling.
 - Scheduler tracing for etcd threads.
@@ -41,45 +72,42 @@ The operator and assistant investigated the incident using existing guest-level 
 - Available ext4 and JBD2 tracepoint inventory and tracing attempts.
 - Guest disk latency and filesystem checks.
 - Kernel journal review for the incident window.
-- Proxmox LVM-thin capacity/metadata snapshot review.
+- Proxmox LVM-thin capacity/metadata review.
+- VM disk/QEMU and VM pause checks.
 
-The sampled guest CPU and I/O measurements did not establish sustained saturation or a persistent disk fault. The block trace included a later flush outlier, but it was not captured during the original 11:55 event and does not explain the 5.5-second `fdatasync`. The Proxmox `ssd-thin` pool snapshot showed approximately 65% data allocation and 32% metadata allocation; these capacity figures do not demonstrate thin-pool exhaustion and do not measure latency.
+The completed checks did not establish a persistent hardware fault or prove that the SSD, Proxmox storage, filesystem, CPU or VM pause was the root cause. The guest trace did record long flush completion in a captured interval, but that alone does not prove the root cause of each etcd incident. Do not repeat completed hardware-path checks as generic troubleshooting or label this a confirmed disk failure.
 
-The DEV cluster uses HDD-backed VM storage and did not exhibit the same reported PROD incident. PROD uses SSD-backed VM storage. This comparison is relevant but does not by itself prove or exclude a storage-path problem.
+## Snapshot and data-preservation checkpoint
 
-## Recovery attempts and current state
+A snapshot was created and verified before further recovery decisions:
 
-- A graceful shutdown/restart sequence for the PROD VMs was attempted.
-- The operator states that this did **not** recover PROD.
-- An etcd snapshot/backup was created before further recovery decisions. The exact snapshot filename, timestamp, location and integrity-verification result should be recorded by the operator; this document does not invent them.
-- Current node readiness, API server readiness, etcd health, workload availability and persistent-volume state have **not** been confirmed as healthy in this incident record.
+- File on PROD master: `/root/etcd-prod-recovery-current.db`
+- SHA-256: `24b186b41577e5252c8f710c488b8ce13602e52efe4693b1de8cd378039df521`
+- etcd version: 3.7.0
+- Snapshot MVCC revision: 1,142,508
+- Size: approximately 29 MB
+- Live MVCC revision observed at capture: 1,143,187 (679 revisions ahead of the snapshot)
 
-Do not infer recovery from VM boot completion, a running container, or a node showing `Ready` in isolation. Record the actual outputs of the API server readiness checks, etcd health checks, node/pod state and required application/storage checks before declaring recovery.
+This is a recovery checkpoint, not an exact copy of the latest live state or a guarantee that all objects/data can be recovered. Preserve it. Do not restore it over a fresh cluster as part of the clean rebuild unless a separate reviewed restore decision is made.
 
-## Root-cause assessment
+Longhorn data uses the separate `/dev/sdb1` filesystems mounted at `/var/lib/longhorn`. Its retention and adoption must be decided separately from etcd/Kubernetes reset. Do not format or wipe these filesystems or delete Longhorn replica data as part of a kubeadm reset.
 
-**Confirmed:** etcd WAL synchronization stalled for approximately 5.5 seconds. API server etcd requests timed out, the API server liveness probe failed, and kubelet reported multiple system components in CrashLoopBackOff.
+## Rebuild decision and current state
 
-**Not established:** the underlying cause of the WAL sync delay. Existing evidence does not prove a failing SSD, Proxmox storage fault, VM pause, CPU starvation, ext4 defect, or Kubernetes/kubeadm corruption. The fact that sampled guest-level checks were normal does not identify the cause.
+The operator chose to rebuild PROD from the repository. The rebuild plan records data-preservation gates, node preparation, old control-plane retirement, clean kubeadm build, platform reinstall, workload restoration and acceptance criteria.
 
-The incident remains open. Do not label the cause as a disk failure or claim that the issue is fixed without additional evidence.
+The exact current live cluster health is not asserted by this document. The 2026-12-11 build guide is a historical record of the components and checks completed before the later incident. Do not infer current health from that earlier status.
 
-## Operational guardrails
-
-Until a recovery plan is agreed:
+Until rebuild execution is explicitly approved and completed:
 
 - Do not run `kubeadm reset`.
 - Do not delete or recreate `/var/lib/etcd`.
-- Do not reinitialize etcd or restore a snapshot over the existing data directory without an explicit, reviewed recovery procedure.
-- Do not restart etcd or the API server merely as an exploratory action.
-- Preserve the existing etcd snapshot and incident logs.
-- Avoid repeating completed guest CPU, disk, filesystem and trace checks.
-- Any corrective change must be based on a specific finding, documented, and reflected in the infrastructure repository.
+- Do not reinitialize etcd or restore a snapshot over existing data.
+- Do not format `/dev/sdb1`, delete `/var/lib/longhorn`, or remove Longhorn volume replica data.
+- Do not recreate VMs or disks.
+- Preserve the snapshot, incident logs, and required application/Vault data.
+- Do not restart etcd or the API server as an exploratory action.
 
-## Next work
+## Closure criteria
 
-1. Establish and record the actual current PROD state, without assuming recovery.
-2. Preserve the snapshot metadata and confirm that the backup is usable before any restore is considered.
-3. Continue the investigation from the existing incident timeline and evidence. Focus only on evidence that can discriminate between the remaining hypotheses; do not repeat completed checks.
-4. Define a controlled recovery procedure only after the current state and backup are understood.
-5. Update this record with verified results and close it only after the operator confirms service recovery.
+Close this incident only after the replacement PROD cluster passes the repository acceptance checklist, required persistent data and workloads are restored and verified, backup/restore checks pass, and the operator confirms service recovery. Record actual command results and deviations in the rebuild plan and PROD build guide.
