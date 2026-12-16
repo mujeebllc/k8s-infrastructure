@@ -10,6 +10,10 @@ injector:
   enabled: false
 
 server:
+  # Keep the DEV Vault Raft PVC off k8s-dev-w2 after the 2026-12-16 I/O incident.
+  nodeSelector:
+    kubernetes.io/hostname: k8s-dev-master
+
   dataStorage:
     enabled: true
     size: 4Gi
