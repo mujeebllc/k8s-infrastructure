@@ -4,7 +4,7 @@
 
 **Decision:** rebuild the PROD Kubernetes cluster using this repository as the source of truth, rather than continuing the current open-ended etcd investigation.
 
-**Execution status:** planned only. No cluster reset, etcd deletion, disk formatting, Longhorn cleanup, VM recreation, or component reinstallation is performed by this document. The operator must approve the destructive execution window and the exact data-retention choices before any reset command is run.
+**Execution status (updated 2026-12-17):** the third PROD build has been executed from the repository baseline. The fresh kubeadm cluster and the platform stages through Argo CD have been installed. All three nodes are Ready. Calico, MetalLB, Longhorn, Envoy Gateway, Vault, ESO, and Argo CD have been installed and their documented partial verification results are recorded below. This is not final production acceptance: Longhorn PVC/read-write and backup/restore tests were explicitly not performed; ESO end-to-end secret synchronization was explicitly not tested; Vault and ESO currently use the documented internal HTTP trade-off; Gateway DNS/TLS and Argo CD hardening remain outstanding. No application workloads have been restored or accepted.
 
 The rebuild must follow the committed PROD configuration and the ordered procedures in [the PROD cluster build guide](../platform/prod-cluster-build.md). Do not improvise values from DEV or from the failed live cluster.
 
@@ -163,6 +163,39 @@ A component is complete only after its documented verification checks pass. Do n
 - Validate PVC attachment and data integrity, service routing, Gateway/TLS, DNS, external access, monitoring, and backups.
 - Complete the final acceptance checklist in the build guide.
 - Update this repository with actual versions, commands, verification outputs, deviations, and the final recovery status.
+
+## 5.1 Third PROD build execution record (2026-12-16 to 2026-12-17)
+
+This section records the third PROD cluster build after the etcd/control-plane incident. The 2026-12-11 deployment remains historical evidence and is not used as proof of the rebuilt cluster's health.
+
+### Kubernetes foundation
+
+- Repository branch: `docs/prod-rebuild-after-etcd-incident-2026-12-16`.
+- Operating system: Ubuntu 22.04.5 LTS on all three nodes.
+- Kubernetes: v1.37.4; containerd: 2.4.2.
+- All three nodes passed `scripts/prod/setup-node.sh` and `scripts/common/04-validate-node.sh`.
+- A fresh control plane was initialized on `k8s-prod-master` at `10.11.119.5`, using Pod CIDR `172.21.0.0/16` and Service CIDR `10.112.0.0/12`.
+- Calico v3.33.1 was installed from the committed PROD custom resources. Tigera status components were Available and the Calico pool was verified as `172.21.0.0/16`.
+- Both workers joined. The verified node inventory is `k8s-prod-master` (.5), `k8s-prod-w1` (.6), and `k8s-prod-w2` (.7); all three were Ready at the latest check.
+- MetalLB v0.16.2 was installed. Controller and all three speakers were Running. The committed PROD pool `10.11.119.246-10.11.119.250` and L2Advertisement were applied.
+
+### Platform services
+
+- **Longhorn v1.13.0:** installed with Helm v3.22.2. Required host packages/services were verified on all nodes. The `/dev/sdb1` ext4 filesystems mounted at `/var/lib/longhorn` were retained, not reformatted. All three Longhorn node disks were Ready and schedulable. The default `longhorn` StorageClass is configured for three replicas, ext4, Immediate binding, and Retain. No PVC provisioning/read-write test was performed by operator choice. Backup target and backup/restore verification remain outstanding; do not claim application data readiness.
+- **Gateway API / Envoy Gateway v1.10.0:** matching Gateway API and Envoy Gateway CRDs were installed. The controller Deployment became Available. The committed GatewayClass `eg` was Accepted, Gateway `eg` became Programmed, and its Envoy proxy LoadBalancer Service received `10.11.119.246`. The current listener is HTTP-only; DNS, TLS, route restrictions, HTTPRoute/application validation remain pending.
+- **Vault chart 0.35.0 / Vault 2.2.2:** three Raft replicas were deployed with three bound 4 GiB Longhorn PVCs. Shamir initialization used five shares with threshold three. The three members were verified as Raft voters, with `vault-0` leader and `vault-1`/`vault-2` followers; all three were reported initialized and unsealed. The listener uses internal HTTP (`tls_disable = 1`) as an explicit lab trade-off, not an approved production security posture. Keep Vault internal and do not place production application secrets in it until TLS and the remaining hardening work are completed.
+- **External Secrets Operator 2.15.0:** all three ESO Deployments/Pods were Running and Ready; ESO CRDs were present. Vault KV v2, Kubernetes auth mount `prod-kubernetes`, role `eso-role`, policy `prod-eso-read`, TokenReview/TokenRequest RBAC, and ClusterSecretStore `vault-backend` were configured. The ClusterSecretStore reported `Ready=True` / `Valid`. The configured Vault endpoint is internal HTTP. End-to-end ExternalSecret synchronization was explicitly not tested; no test Secret or workload was created.
+- **Argo CD v3.6.3:** installed from `config/prod/argocd/`. The latest observed Pod listing showed all seven Argo CD Pods Running and Ready (1/1), with zero restarts. The separate Deployment/StatefulSet and Service inventory commands were requested, but their output has not yet been recorded in this log. No Git repository or Application was registered. The infrastructure repository must not be registered as an Argo CD source.
+
+### Outstanding acceptance work
+
+- Record the output of `kubectl get deployments,statefulsets -n argocd` and `kubectl get svc -n argocd` before asserting Argo CD Deployment availability and internal-only Service exposure for this rebuild.
+- Do not create test PVCs, test workloads, test data, or ESO synchronization test resources unless the operator explicitly changes the current no-test decision.
+- Configure and verify Vault TLS, audit logging, off-cluster encrypted snapshots, and restore.
+- Configure Gateway DNS/TLS, restrict route attachment, and validate actual application HTTP routing when applications are restored.
+- Review Argo CD access control, RBAC, TLS/access path, and admin credential rotation.
+- Restore workloads and application data only through an approved recovery plan.
+- Complete backup/restore and final application-level acceptance before describing PROD as production-ready.
 
 ## 6. Stop conditions
 
