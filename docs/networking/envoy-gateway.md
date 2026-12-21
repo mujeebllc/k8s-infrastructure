@@ -164,3 +164,30 @@ Both internal and external HTTP requests returned the NGINX welcome page success
 ## DEV deployment status
 
 **Deployed and end-to-end HTTP validated on 2026-12-10.** Envoy Gateway 1.10.0 is installed, GatewayClass and Gateway are accepted, the Gateway is programmed, and its Envoy Proxy data plane is healthy. MetalLB assigned `10.11.119.8`. An NGINX test backend was reached successfully through the HTTPRoute from both an internal client and an external Windows PowerShell client. The temporary `envoy-test` namespace was then deleted. The Gateway and Envoy data plane remain deployed; no application HTTPRoute is currently attached. TLS termination and production application routes are not yet configured.
+
+
+## PostgreSQL TCP access
+
+The DEV Gateway also exposes the PostgreSQL service through a TCP listener:
+
+| Setting | Value |
+|---|---|
+| Gateway address | `10.11.119.8` |
+| TCP listener | `5432` |
+| TCPRoute | `database/postgres` |
+| Backend | `database/postgres:5432` |
+
+The Gateway listener and TCPRoute are tracked in:
+
+- `config/dev/envoy-gateway.yaml`
+- `config/dev/postgres/tcp-route.yaml`
+
+The PostgreSQL Service remains `ClusterIP`; the TCPRoute forwards traffic through the existing Envoy Gateway LoadBalancer. PostgreSQL password authentication remains required, with the password synchronized from Vault by External Secrets Operator.
+
+Connect from a client with network access to the DEV MetalLB address:
+
+```bash
+psql -h 10.11.119.8 -p 5432 -U postgres -d postgres
+```
+
+This is private-network access only. TLS and client-certificate authentication are not configured in this stage.
