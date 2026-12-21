@@ -19,3 +19,12 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: postgres-tcp
+      protocol: TCP
+      port: 5432
+      allowedRoutes:
+        namespaces:
+          from: All
+        kinds:
+          - group: gateway.networking.k8s.io
+            kind: TCPRoute
