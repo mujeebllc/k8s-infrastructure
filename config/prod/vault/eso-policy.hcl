@@ -1,6 +1,10 @@
 # PROD ESO read-only policy.
-# Restricted to the dedicated integration smoke-test prefix.
-# Expand only when an application secret path is explicitly approved.
+# Includes the dedicated integration smoke-test prefix and PostgreSQL credential.
+# Add only explicitly approved application secret paths.
 path "secret/data/prod-eso-demo/*" {
+  capabilities = ["read"]
+}
+
+path "secret/data/prod/postgres" {
   capabilities = ["read"]
 }
