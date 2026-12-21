@@ -105,4 +105,4 @@ spec:
         storageClassName: longhorn
         resources:
           requests:
-            storage: 12Gi
+            storage: 6Gi
