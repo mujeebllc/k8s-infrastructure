@@ -1,23 +1,29 @@
-# DEV Monitoring
+# Kubernetes Monitoring
 
-## Scope
+## Scope and architecture
 
-This guide defines the initial Prometheus and Grafana monitoring stack for DEV using the Prometheus Community `kube-prometheus-stack` Helm chart. The chart includes the Prometheus Operator, Prometheus, Alertmanager, Grafana, node-exporter, and kube-state-metrics.
+This guide records the DEV deployment and the separately prepared PROD configuration for Prometheus and Grafana using the Prometheus Community `kube-prometheus-stack` Helm chart.
 
-This is a DEV configuration only. It is not a record of an installation, and it is not approved as a PROD configuration. Monitoring is installed as a separate infrastructure stage; this repository must not be registered as an Argo CD application source.
+The chart installs the Prometheus Operator, Prometheus, Alertmanager, Grafana, node-exporter, and kube-state-metrics. Metrics Server is a separate Kubernetes Metrics API component and is not part of this stack. It is intentionally not included because the current monitoring requirement is covered by Prometheus and Grafana; Metrics Server is only needed for consumers such as `kubectl top` and the resource-metrics API used by HPA.
 
-## Version and configuration
+This repository is an infrastructure configuration and record. It is not a GitOps application repository and must not be registered as an Argo CD application source. Monitoring is installed as a separate infrastructure stage.
 
-| Setting | Value |
-|---|---|
-| Helm chart | `kube-prometheus-stack` |
-| Chart version | `KUBE_PROMETHEUS_STACK_CHART_VERSION` in `versions.env` |
-| DEV values | `config/dev/monitoring/values.yaml` |
-| Namespace | `monitoring` |
-| StorageClass | `longhorn` |
-| Service exposure | ClusterIP only |
+## Version and environment configuration
 
-The initial persistent volume claims are:
+| Setting | DEV | PROD |
+|---|---|---|
+| Helm chart | `kube-prometheus-stack` | `kube-prometheus-stack` |
+| Chart version | `KUBE_PROMETHEUS_STACK_CHART_VERSION` in `versions.env` | Same pinned chart version |
+| Values file | `config/dev/monitoring/values.yaml` | `config/prod/monitoring/values.yaml` |
+| Namespace | `monitoring` | `monitoring` |
+| StorageClass | `longhorn` | `longhorn` |
+| Service exposure | ClusterIP only | ClusterIP only |
+
+The same chart version is used as a starting baseline in both clusters. Review the chart's Kubernetes compatibility and release notes before future upgrades.
+
+## DEV configuration and deployment record
+
+DEV values are maintained in `config/dev/monitoring/values.yaml`.
 
 | Component | PVC request | Retention / purpose |
 |---|---:|---|
@@ -26,15 +32,36 @@ The initial persistent volume claims are:
 | Alertmanager | 1Gi | Alertmanager state |
 | **Total requested capacity** | **7Gi** | Before Longhorn replication |
 
-Longhorn replica placement and replica count determine physical disk consumption. PVC requests must not be interpreted as the total physical capacity consumed by Longhorn. Each DEV node has a separate 50GB disk assigned for Longhorn; available capacity must still be checked in Longhorn before deployment, including existing PVC usage and replica placement.
+The DEV Longhorn StorageClass uses the existing three-node Longhorn deployment. Each DEV node has a separate 50 GB disk assigned for Longhorn. Longhorn replica placement and replica count determine physical disk consumption; PVC requests are not the total physical capacity consumed. Check Longhorn's actual free capacity and volume placement before changing PVC sizes.
 
-All services use ClusterIP. No LoadBalancer, Gateway, ingress, or public endpoint is configured. Resource requests and limits are intentionally not set in this initial configuration because node resource capacity has not yet been established.
+The following kubeadm control-plane component scrapes are disabled because their local-only metrics endpoints are not exposed to Prometheus Pods:
+- etcd
+- kube-controller-manager
+- kube-scheduler
 
-The chart's node-exporter and kube-state-metrics components are enabled using chart defaults. Scraping kubeadm control-plane components (etcd, kube-controller-manager, and kube-scheduler) is disabled in this initial configuration because their local-only metrics endpoints are not exposed to Prometheus Pods. This does not change the Kubernetes control-plane configuration.
+Node Exporter and kube-state-metrics are enabled with chart defaults. Services remain ClusterIP. No LoadBalancer, Gateway, ingress, or public endpoint is configured. Resource requests and limits were intentionally not set in the initial DEV configuration because node resource capacity had not been established.
 
-## Install or reconcile in DEV
+### DEV deployment status (2026-12-22)
 
-First confirm the target context and nodes:
+**Deployed and verified in DEV.** Helm release `kube-prometheus-stack`, namespace `monitoring`, chart version `96.9.1`, revision `2`, status `deployed`.
+
+The initial install attempt timed out while the cluster was experiencing an I/O stall. The Kubernetes resources continued running, but Helm recorded revision 1 as failed. After the cluster recovered, the same chart and committed values were applied with `helm upgrade --install` without `--wait`; Helm recorded revision 2 as deployed. No uninstall or manual PVC deletion was performed.
+
+Verification recorded:
+- Grafana Pod: 3/3 Ready, zero restarts at the final check.
+- Prometheus Pod: 2/2 Ready.
+- Alertmanager Pod: 2/2 Ready.
+- Prometheus Operator: 1/1 Ready.
+- kube-state-metrics: 1/1 Ready.
+- node-exporter: 1/1 Ready on each of the three DEV nodes.
+- Prometheus, Grafana, and Alertmanager PVCs: Bound to Longhorn (5Gi, 1Gi, and 1Gi respectively).
+- All monitoring Services: ClusterIP; no external IPs.
+
+The I/O stall caused multiple workload restarts during the initial deployment. The Grafana Pod was subsequently recreated by the successful Helm upgrade and reached 3/3 Ready with zero restarts. The transient incident is recorded as deployment context, not as evidence of a monitoring-stack defect.
+
+### DEV installation or reconciliation
+
+Run from the repository root with the DEV Kubernetes context selected. Confirm the context and storage class before changing anything:
 
 ```bash
 kubectl config current-context
@@ -42,9 +69,7 @@ kubectl get nodes -o wide
 kubectl get storageclass
 ```
 
-Check Longhorn capacity and existing volumes in the Longhorn UI or with the Longhorn node and volume resources before installing. Confirm the `longhorn` StorageClass is available.
-
-Load the version pin from the repository:
+Load the version pin:
 
 ```bash
 set -a
@@ -52,7 +77,7 @@ source versions.env
 set +a
 ```
 
-Install the chart:
+Install or reconcile the release:
 
 ```bash
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
@@ -63,38 +88,99 @@ helm upgrade --install kube-prometheus-stack \
   --namespace monitoring \
   --create-namespace \
   --version "${KUBE_PROMETHEUS_STACK_CHART_VERSION}" \
-  --values config/dev/monitoring/values.yaml \
-  --wait \
-  --timeout 10m
+  --values config/dev/monitoring/values.yaml
 ```
 
-## Verify
+The command intentionally omits `--wait`. Helm returns after submitting the release rather than waiting for every workload to become Ready. Verify readiness explicitly with Kubernetes:
 
 ```bash
-kubectl get pods -n monitoring -o wide
-kubectl get services -n monitoring
-kubectl get pvc -n monitoring
+helm status kube-prometheus-stack -n monitoring
+kubectl get pods,pvc -n monitoring
+kubectl get svc -n monitoring
 kubectl get prometheus,alertmanager -n monitoring
 ```
 
-Confirm the Prometheus, Grafana, and Alertmanager Pods are Ready and all three PVCs are Bound. Confirm the services are ClusterIP and no public-facing Service or Gateway has been created.
+Do not repeatedly retry Helm during a node or storage I/O incident. Inspect the Helm release status and Kubernetes events first. If using `--wait` for a future deployment, select a realistic positive timeout based on image-pull and storage performance; Helm does not provide an unlimited timeout.
 
-For a local Grafana session, use port-forwarding rather than exposing the service:
+### DEV access
+
+All services are ClusterIP. For local Grafana access:
 
 ```bash
 kubectl port-forward -n monitoring svc/kube-prometheus-stack-grafana 3000:80
 ```
 
-Open `http://127.0.0.1:3000` from the machine running the port-forward. Retrieve the generated Grafana admin password from the chart-created Secret using a secure local terminal. Do not commit credentials or print them into shared logs.
+Open `http://127.0.0.1:3000` from the machine running the port-forward. If binding to `0.0.0.0` is explicitly required to allow access from another trusted machine, restrict network access to TCP 3000 because the listener will bind on all interfaces. Retrieve the generated Grafana admin password from the chart-created Secret only in a secure local terminal. Do not commit credentials or print them into shared logs.
 
-## Metrics API distinction
+## PROD configuration (prepared, not deployed)
 
-The Kubernetes Metrics API used by `kubectl top nodes` and `kubectl top pods` is provided by metrics-server. It is separate from Prometheus and is not installed by kube-prometheus-stack. A missing Metrics API does not prevent Prometheus from scraping node-exporter and kube-state-metrics.
+PROD values are maintained separately in `config/prod/monitoring/values.yaml`. This file is prepared for review and **has not been applied to the PROD cluster**. Do not run the DEV install command while connected to PROD.
 
-## Argo Rollouts metrics
+The prepared PROD baseline uses:
+- The same pinned `kube-prometheus-stack` chart version as DEV (`96.9.1`).
+- Namespace `monitoring`.
+- Longhorn StorageClass `longhorn`.
+- Prometheus: one replica, 3-day retention, 5Gi PVC.
+- Grafana: persistent 1Gi PVC.
+- Alertmanager: one replica, 1Gi PVC.
+- ClusterIP Services only.
+- kubeEtcd, kubeControllerManager, and kubeScheduler scraping disabled until their endpoints are deliberately exposed and validated.
+- No initial resource requests or limits, pending a review of PROD node allocatable capacity and workload reservations.
 
-The Argo Rollouts controller exposes a metrics Service in the `argo-rollouts` namespace on port 8090. A dedicated ServiceMonitor can be added after confirming the live Service labels and endpoint in DEV. This initial monitoring change does not assume that Argo Rollouts metrics are already being scraped.
+The prepared PVC requests total 7Gi logical capacity. PROD Longhorn has three dedicated 30Gi filesystems, one per node, with a default replica count of three and the `longhorn` StorageClass reclaim policy set to `Retain`. With three replicas, a fully placed 7Gi set of volumes can consume approximately 21Gi aggregate raw capacity, distributed across the three disks (approximately 7Gi per node if placement is balanced). This is an estimate, not a capacity guarantee. The PROD cluster already hosts Vault and other workloads; inspect actual free space, Longhorn replica placement, and node disk usage before installation. The PROD storage backup/restore acceptance gate remains outstanding.
 
-## PROD boundary
+The 3-day retention and PVC sizes are a conservative parity baseline copied from DEV, not a final production capacity decision. Before applying to PROD, review retention requirements, actual free disk capacity, replica placement, resource requests/limits, control-plane scrape requirements, and the intended alert notification destination. Prometheus and Alertmanager are each configured as a single replica; this is not an HA monitoring design.
 
-Do not apply the DEV values file to PROD. Before a PROD rollout, review retention, PVC sizing, Longhorn replica policy and capacity, resource requests/limits, control-plane scrape requirements, alert routing, authentication, and service access. Record the PROD-specific configuration separately after DEV validation.
+### PROD pre-deployment checks
+
+Run only when intentionally preparing a PROD deployment, with the PROD context selected. These checks are read-only:
+
+```bash
+kubectl config current-context
+kubectl get nodes -o wide
+kubectl get storageclass
+kubectl get pods -n longhorn-system -o wide
+kubectl get nodes.longhorn.io -n longhorn-system
+kubectl get pvc -A
+```
+
+Confirm that the current context is PROD, all nodes are Ready, the `longhorn` StorageClass exists, Longhorn nodes/disks are Ready and schedulable, and adequate capacity is available. Review existing PVC usage and volume replica placement. Do not apply the configuration until the production sizing and resource policy have been approved.
+
+After approval, install or reconcile using the PROD values file and the same pinned chart version:
+
+```bash
+set -a
+source versions.env
+set +a
+
+helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
+helm repo update
+
+helm upgrade --install kube-prometheus-stack \
+  prometheus-community/kube-prometheus-stack \
+  --namespace monitoring \
+  --create-namespace \
+  --version "${KUBE_PROMETHEUS_STACK_CHART_VERSION}" \
+  --values config/prod/monitoring/values.yaml
+```
+
+This command is documented for the future PROD deployment only. It has not been run against PROD. Verify the release, Pods, PVCs, Services, Prometheus targets, and Grafana access after a separately approved deployment.
+
+## Metrics collection and Kubernetes Metrics API
+
+Prometheus and Grafana provide monitoring, historical time series, dashboards, and alert evaluation. The Kubernetes Metrics API used by `kubectl top nodes`, `kubectl top pods`, and resource-metrics consumers such as HPA is provided by Metrics Server, which is separate from this chart.
+
+Metrics Server is intentionally not deployed in either environment as part of this monitoring baseline. Add it only if a requirement for the Kubernetes Metrics API emerges.
+
+## Alerting status
+
+The chart includes Prometheus alert rules and Alertmanager. The deployment does not yet define a production notification receiver or validate delivery to email, chat, or a webhook. Alert rules, severity thresholds, routing, inhibition, and notification credentials require a separate reviewed configuration. Do not assume that a running Alertmanager means notifications are reaching an operator.
+
+## Additional monitoring work
+
+- Verify Prometheus Targets in the Prometheus UI and confirm expected node and Kubernetes scrape targets are UP.
+- Review the supplied Kubernetes and node-exporter Grafana dashboards.
+- Configure and test alert rules and a notification receiver without committing credentials.
+- Inspect the Argo Rollouts metrics Service in namespace `argo-rollouts`, confirm its labels and endpoints, then add a ServiceMonitor if required. The initial monitoring configuration does not claim Argo Rollouts metrics are already scraped.
+- Consider Longhorn-specific metrics and dashboards after confirming the Longhorn metrics endpoint and scrape configuration.
+- Review storage capacity, retention, and resource requests/limits as actual cluster utilization becomes available.
