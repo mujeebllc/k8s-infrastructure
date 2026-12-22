@@ -46,8 +46,10 @@ kubectl get nodes -o wide
 From the repository root:
 
 ```bash
-kubectl apply --server-side --force-conflicts -k config/dev/argo-rollouts
+kubectl apply --server-side -k config/dev/argo-rollouts
 ```
+
+Server-side apply is required for this upstream manifest because the large CRD schemas exceed the Kubernetes annotation-size limit when applied client-side.
 
 Verify:
 
@@ -62,24 +64,40 @@ kubectl get crd clusteranalysistemplates.argoproj.io
 kubectl get crd experiments.argoproj.io
 ```
 
-## PROD configuration and rollout
+## PROD status
 
-A separate pinned configuration is maintained under `config/prod/argo-rollouts/`. It is **not yet recorded as installed in PROD**.
+**Installed and verified on 2026-12-22.** The pinned `config/prod/argo-rollouts/` configuration was applied to the PROD cluster using server-side apply. The controller runs in namespace `argo-rollouts`; its Pod was verified `1/1 Running` with zero restarts, the Deployment was `1/1 Available`, and the rollout completed successfully. All five Argo Rollouts CRDs are registered.
 
-Before applying it, confirm the PROD context and node inventory:
+The initial client-side `kubectl apply -k` created the namespace, controller resources, and the Experiments CRD, but the other four CRDs were rejected because their `kubectl.kubernetes.io/last-applied-configuration` annotations exceeded Kubernetes' 262,144-byte annotation limit. Reapplying the same configuration with server-side apply successfully registered all five CRDs and reconciled the controller resources.
+
+## Install or reconcile in PROD
+
+First confirm the target context and node inventory:
 
 ```bash
 kubectl config current-context
 kubectl get nodes -o wide
 ```
 
-Then, from the repository root, apply only when the PROD installation is approved:
+From the repository root:
 
 ```bash
-kubectl apply --server-side --force-conflicts -k config/prod/argo-rollouts
+kubectl apply --server-side -k config/prod/argo-rollouts
 ```
 
-Use the same verification commands as DEV, with the explicitly confirmed PROD context. Do not apply the DEV path to PROD.
+Use server-side apply for this manifest; do not use client-side `kubectl apply -k` because the CRD schemas exceed the client-side last-applied annotation limit.
+
+Verify:
+
+```bash
+kubectl get pods,deployments,services -n argo-rollouts
+kubectl rollout status deployment/argo-rollouts -n argo-rollouts --timeout=180s
+kubectl get crd rollouts.argoproj.io
+kubectl get crd analysisruns.argoproj.io
+kubectl get crd analysistemplates.argoproj.io
+kubectl get crd clusteranalysistemplates.argoproj.io
+kubectl get crd experiments.argoproj.io
+```
 
 ## Application integration boundary
 
