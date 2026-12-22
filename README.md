@@ -37,13 +37,10 @@ k8s-infrastructure/
 │       ├── external-secrets/
 │       ├── cluster.env.example
 │       └── nodes.env.example
-│   └── prod/
-│       ├── argocd/
-│       ├── external-secrets/
-│       ├── cluster.env.example
-│       └── nodes.env.example
 ├── docs/
 │   └── platform/
+│       ├── argo-rollouts.md
+│       ├── monitoring.md
 │       ├── dev-to-prod-runbook.md
 │       └── prod-cluster-build.md
 └── scripts/
