@@ -31,7 +31,7 @@ k8s-infrastructure/
 │   ├── dev/
 │   │   ├── argocd/
 │   │   ├── external-secrets/
-│   │   └── ...
+│   │   └── monitoring/
 │   └── prod/
 │       ├── argocd/
 │       ├── external-secrets/
@@ -39,6 +39,8 @@ k8s-infrastructure/
 │       └── nodes.env.example
 ├── docs/
 │   └── platform/
+│       ├── argo-rollouts.md
+│       ├── monitoring.md
 │       ├── dev-to-prod-runbook.md
 │       └── prod-cluster-build.md
 └── scripts/
@@ -103,6 +105,7 @@ The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and 
 - [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 - [PROD cluster build guide](docs/platform/prod-cluster-build.md): current third-build record, verified platform installation through Argo CD, and outstanding production-acceptance gates.
 - [Argo Rollouts](docs/platform/argo-rollouts.md): v1.11.0 controller installed and verified in DEV; separate PROD installation configuration is committed but not applied.
+- [Monitoring](docs/platform/monitoring.md): DEV kube-prometheus-stack configuration and installation procedure; not yet deployed.
 
 ## Deploy Argo CD in DEV
 
@@ -171,6 +174,7 @@ The containerd installer backs up an existing /etc/containerd/config.toml before
 - CONTAINERD_PACKAGE_VERSION optionally pins the exact containerd.io package version.
 - CALICO_VERSION records the Calico release validated in DEV and used as the PROD baseline.
 - Component chart and release versions are recorded in versions.env.
+- `KUBE_PROMETHEUS_STACK_CHART_VERSION` pins the kube-prometheus-stack Helm chart for DEV monitoring.
 - `ARGO_ROLLOUTS_VERSION` pins the Argo Rollouts controller release used by the separate DEV and PROD installation configurations.
 - `CERT_MANAGER_CHART_VERSION` pins the cert-manager Helm chart selected for DEV-only compatibility validation; it is not yet a production-approved version.
 
@@ -182,7 +186,7 @@ The current scripts do not:
 - Install Calico, MetalLB, Longhorn, Envoy Gateway, Vault, ESO, or Argo CD automatically as part of node bootstrap.
 - Configure Gateway API routes for application workloads.
 - Automate Vault Kubernetes auth, ESO policy/role, ClusterSecretStore, or ESO synchronization as part of node bootstrap. These are separate infrastructure stages documented in the Vault/ESO guide.
-- Deploy monitoring and logging.
+- Deploy monitoring and logging (DEV monitoring configuration is committed but not yet deployed).
 
 Cluster components are installed and managed as separate infrastructure stages. The configuration files and documentation record those stages; they are not automatically applied by the node bootstrap scripts.
 
