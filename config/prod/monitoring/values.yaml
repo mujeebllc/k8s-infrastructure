@@ -1,5 +1,5 @@
 # PROD monitoring configuration for kube-prometheus-stack.
-# Prometheus uses a dedicated two-replica Longhorn StorageClass.
+# Prometheus uses a dedicated single-replica Longhorn StorageClass.
 # Grafana and Alertmanager retain the default three-replica Longhorn StorageClass.
 # Services remain internal-only (ClusterIP).
 
@@ -26,7 +26,7 @@ prometheus:
             - ReadWriteOnce
           resources:
             requests:
-              storage: 5Gi
+              storage: 4Gi
 
 alertmanager:
   service:
