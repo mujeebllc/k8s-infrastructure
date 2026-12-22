@@ -114,42 +114,44 @@ Open `http://127.0.0.1:3000` from the machine running the port-forward. If bindi
 
 ## PROD configuration and deployment record
 
-PROD monitoring is being reinstalled on 2026-12-22 after the first Prometheus volume could not be scheduled. The target configuration is deliberately reduced to a 4Gi Prometheus volume with one Longhorn replica to fit the available disk capacity.
+PROD monitoring was cleaned up on 2026-12-22 after repeated Prometheus volume scheduling failures. The replacement design avoids persistent storage for Prometheus and Alertmanager. Only Grafana retains a PVC.
 
-The PROD configuration is maintained separately in `config/prod/monitoring/values.yaml`. Prometheus uses the dedicated `longhorn-monitoring` StorageClass, defined in `config/prod/monitoring/storageclass.yaml`, with one replica. Grafana and Alertmanager use the default `longhorn` StorageClass, which retains the cluster-wide three-replica policy. The default StorageClass is not changed.
+The PROD configuration is maintained separately in `config/prod/monitoring/values.yaml`.
 
-| Component | PVC request | Replica policy | Retention / purpose |
-|---|---:|---:|---|
-| Prometheus | 4Gi | 1 | 3 days of metrics |
-| Grafana | 1Gi | 3 | Dashboards and Grafana state |
-| Alertmanager | 1Gi | 3 | Alertmanager state |
-| **Total requested capacity** | **6Gi** | **Per-component policy above** | Before Longhorn replication |
+| Component | Persistent storage | Configuration / purpose |
+|---|---|---|
+| Prometheus | None (ephemeral) | One replica, 3-day retention while running |
+| Alertmanager | None (ephemeral) | One replica; silences and notification state are not retained across Pod recreation |
+| Grafana | 1Gi PVC | Uses the cluster-default `longhorn` StorageClass (three replicas) to preserve dashboards and Grafana state |
 
-A single Prometheus replica reduces storage consumption, but it removes storage-level redundancy for Prometheus data. Loss of the node or disk holding that replica can make the metrics volume unavailable. This is an intentional capacity trade-off for the current PROD environment. Grafana and Alertmanager retain the default three-replica policy.
+Prometheus and Alertmanager do not request PVCs. Their local data is ephemeral and can be lost when their Pods are recreated or rescheduled. Prometheus therefore starts collecting a new metrics history after such a loss; its configured 3-day retention applies only to data that remains in its active storage. Alertmanager may lose silences and notification deduplication/grouping state after recreation.
+
+Grafana remains persistent because its dashboards and locally stored configuration should survive Pod replacement. Its PVC uses the existing cluster-default `longhorn` StorageClass. No monitoring-specific StorageClass is required, and the cluster-wide Longhorn StorageClass policy is not changed.
 
 ### PROD storage scheduling incident (2026-12-22)
 
-The initial Prometheus PVC requested 5Gi with two Longhorn replicas. Longhorn marked its volume `faulted` and `detached` with:
+The earlier design requested a 5Gi Prometheus PVC with two Longhorn replicas. Longhorn marked the volume `faulted` and `detached` with:
 
 ```text
 ReplicaSchedulingFailure: precheck new replica failed: insufficient storage
 ```
 
-The PVC was Bound, but the volume could not obtain healthy replica placement. Binding a PVC alone does not prove that the underlying Longhorn volume is healthy.
+Reducing the claim to 4Gi and one replica did not resolve the scheduling failure. Longhorn reported the same insufficient-storage error. The node disk status showed approximately 20Gi already scheduled per node against a schedulable limit of approximately 20.56Gi, despite approximately 28.4Gi of physically available space.
 
-The replacement configuration reduces Prometheus to 4Gi and one replica. This lowers the required replica capacity, but does not guarantee scheduling. Verify the Longhorn volume state and disk scheduling after reinstalling. Do not change the global Longhorn storage thresholds or touch unrelated workload volumes as part of this monitoring-specific adjustment.
+The Prometheus and Alertmanager PVCs and the failed Prometheus volume were subsequently removed. The Grafana PVC was also removed during the monitoring-stack cleanup. Four unrelated Longhorn volumes remained healthy and were not touched.
+
+The selected design removes Prometheus and Alertmanager PVC requirements instead of changing Longhorn disk reservations or global storage settings. Grafana remains the only monitoring component requiring persistent Longhorn storage.
 
 ### PROD installation and reconciliation
 
-Run from the repository root with the PROD Kubernetes context selected. Apply the monitoring-specific StorageClass:
+Run from the repository root with the PROD Kubernetes context selected:
 
 ```bash
 kubectl config current-context
-kubectl apply -f config/prod/monitoring/storageclass.yaml
-kubectl get storageclass longhorn longhorn-monitoring
+kubectl get storageclass
 ```
 
-Then load the pinned chart version and install or reconcile the release:
+Load the pinned chart version and install or reconcile the release:
 
 ```bash
 set -a
@@ -159,15 +161,24 @@ set +a
 helm repo add prometheus-community https://prometheus-community.github.io/helm-charts
 helm repo update
 
-helm upgrade --install kube-prometheus-stack \
-  prometheus-community/kube-prometheus-stack \
-  --namespace monitoring \
-  --create-namespace \
-  --version "${KUBE_PROMETHEUS_STACK_CHART_VERSION}" \
+helm upgrade --install kube-prometheus-stack \\
+  prometheus-community/kube-prometheus-stack \\
+  --namespace monitoring \\
+  --create-namespace \\
+  --version "${KUBE_PROMETHEUS_STACK_CHART_VERSION}" \\
   --values config/prod/monitoring/values.yaml
 ```
 
-The command intentionally omits `--wait`; inspect Helm status, Kubernetes events, PVCs, Longhorn volumes, and Pod readiness explicitly. Existing PVCs and Longhorn volumes are not resized or reconfigured by changing Helm values or a StorageClass. A deliberate replacement is required when changing an existing claim's size or storage policy. Preserve unrelated Longhorn volumes.
+No monitoring-specific StorageClass needs to be applied. The command intentionally omits `--wait`; inspect Helm status, Pods, PVCs, Longhorn volumes, and readiness explicitly:
+
+```bash
+helm status kube-prometheus-stack -n monitoring
+kubectl get pods,pvc -n monitoring
+kubectl get prometheus,alertmanager -n monitoring
+kubectl get volumes.longhorn.io -n longhorn-system
+```
+
+Expected storage outcome: one 1Gi Grafana PVC using `longhorn`; no Prometheus or Alertmanager PVCs. Do not change global Longhorn storage thresholds or touch unrelated workload volumes as part of this monitoring configuration.
 
 ## Metrics collection and Kubernetes Metrics API
 
