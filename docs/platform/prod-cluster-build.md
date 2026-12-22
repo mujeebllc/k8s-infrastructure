@@ -377,7 +377,7 @@ The following are the current rebuilt-cluster observations, not historical 2026-
 | Gateway API / Envoy Gateway | v1.10.0; CRDs present; GatewayClass Accepted; Gateway Programmed at `10.11.119.246` | HTTP-only; DNS/TLS, route restrictions, and application routing pending |
 | Vault | Chart 0.35.0 / Vault 2.2.2; three Raft voters, one leader/two followers; all initialized and unsealed | Internal HTTP; TLS, audit, backup, and restore hardening pending |
 | ESO | 2.15.0; CRDs present; ClusterSecretStore `vault-backend` Valid/Ready | No end-to-end synchronization test by operator choice; internal HTTP |
-| Argo CD | v3.6.3; all seven observed Pods Running/Ready (1/1), zero restarts | Deployment/StatefulSet and Service inventory output not yet recorded; no repositories or Applications configured |
+| Argo CD | v3.6.3; all seven observed Pods Running/Ready (1/1), zero restarts | All six Deployments Available 1/1; application-controller StatefulSet Ready 1/1; all nine Services ClusterIP with no external IP; no repositories or Applications configured |
 
 Do not infer that a component has passed application-level or data-persistence testing merely because its Pods are Running or its controller reports Available. The explicit no-test decisions for Longhorn PVC testing and ESO synchronization remain in force.
 
