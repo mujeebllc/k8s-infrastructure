@@ -35,6 +35,7 @@ k8s-infrastructure/
 │   └── prod/
 │       ├── argocd/
 │       ├── external-secrets/
+│       ├── monitoring/
 │       ├── cluster.env.example
 │       └── nodes.env.example
 ├── docs/
