@@ -16,7 +16,7 @@ This repository is an infrastructure configuration and record. It is not a GitOp
 | Chart version | `KUBE_PROMETHEUS_STACK_CHART_VERSION` in `versions.env` | Same pinned chart version |
 | Values file | `config/dev/monitoring/values.yaml` | `config/prod/monitoring/values.yaml` |
 | Namespace | `monitoring` | `monitoring` |
-| StorageClass | `longhorn` | `longhorn-monitoring` (two replicas) |
+| StorageClass | `longhorn` | Prometheus: `longhorn-monitoring` (one replica); Grafana/Alertmanager: `longhorn` (three replicas) |
 | Service exposure | ClusterIP only | ClusterIP only |
 
 The same chart version is used as a starting baseline in both clusters. Review the chart's Kubernetes compatibility and release notes before future upgrades.
@@ -114,40 +114,37 @@ Open `http://127.0.0.1:3000` from the machine running the port-forward. If bindi
 
 ## PROD configuration and deployment record
 
-PROD monitoring was installed on 2026-12-22 using the pinned `kube-prometheus-stack` chart version `96.9.1`. The installation is not yet fully healthy: Alertmanager and Grafana are running, but Prometheus is blocked by Longhorn replica scheduling.
+PROD monitoring is being reinstalled on 2026-12-22 after the first Prometheus volume could not be scheduled. The target configuration is deliberately reduced to a 4Gi Prometheus volume with one Longhorn replica to fit the available disk capacity.
 
-The PROD configuration is maintained separately in `config/prod/monitoring/values.yaml`. Monitoring PVCs use the dedicated `longhorn-monitoring` StorageClass, defined in `config/prod/monitoring/storageclass.yaml`, with two replicas. The cluster-wide default `longhorn` StorageClass remains unchanged at three replicas so this monitoring-specific capacity decision does not change the storage policy for Vault or other workloads.
+The PROD configuration is maintained separately in `config/prod/monitoring/values.yaml`. Prometheus uses the dedicated `longhorn-monitoring` StorageClass, defined in `config/prod/monitoring/storageclass.yaml`, with one replica. Grafana and Alertmanager use the default `longhorn` StorageClass, which retains the cluster-wide three-replica policy. The default StorageClass is not changed.
 
 | Component | PVC request | Replica policy | Retention / purpose |
 |---|---:|---:|---|
-| Prometheus | 5Gi | 2 | 3 days of metrics |
-| Grafana | 1Gi | 2 | Dashboards and Grafana state |
-| Alertmanager | 1Gi | 2 | Alertmanager state |
-| **Total requested capacity** | **7Gi** | **2 per volume** | Before Longhorn replication |
+| Prometheus | 4Gi | 1 | 3 days of metrics |
+| Grafana | 1Gi | 3 | Dashboards and Grafana state |
+| Alertmanager | 1Gi | 3 | Alertmanager state |
+| **Total requested capacity** | **6Gi** | **Per-component policy above** | Before Longhorn replication |
 
-With two replicas, the three PVCs request approximately 14Gi aggregate raw replica capacity when fully provisioned, rather than approximately 21Gi with three replicas. Actual placement and available capacity must still be checked on each eligible disk.
+A single Prometheus replica reduces storage consumption, but it removes storage-level redundancy for Prometheus data. Loss of the node or disk holding that replica can make the metrics volume unavailable. This is an intentional capacity trade-off for the current PROD environment. Grafana and Alertmanager retain the default three-replica policy.
 
 ### PROD storage scheduling incident (2026-12-22)
 
-The initial Prometheus PVC was provisioned using the original `longhorn` StorageClass with three replicas. Its Longhorn volume entered `faulted` / `detached` state with the condition:
+The initial Prometheus PVC requested 5Gi with two Longhorn replicas. Longhorn marked its volume `faulted` and `detached` with:
 
 ```text
 ReplicaSchedulingFailure: precheck new replica failed: insufficient storage
 ```
 
-All three Longhorn Node resources and their disks reported Ready and schedulable. Each node reported approximately 20Gi of scheduled replica capacity. The global `storage-minimal-available-percentage` setting is 25%, and each disk has approximately 9.45GB configured as reserved storage. The other monitoring volumes (Grafana and Alertmanager) were healthy at the time of inspection.
+The PVC was Bound, but the volume could not obtain healthy replica placement. Binding a PVC alone does not prove that the underlying Longhorn volume is healthy.
 
-The dedicated two-replica StorageClass reduces the number of copies required for new monitoring volumes, but it does not override Longhorn's disk-reservation or minimum-available-space checks. Verify that Longhorn can schedule the new Prometheus volume on two eligible nodes after applying the StorageClass. If scheduling still fails, inspect actual disk usage, reserved capacity, and Longhorn scheduling calculations before changing global storage thresholds.
-
-**Existing PVCs are not migrated when a StorageClass or Helm values file changes.** The current Prometheus, Grafana, and Alertmanager PVCs were created with `longhorn`; they retain their existing StorageClass and replica configuration. In particular, the existing Prometheus StatefulSet claim template and PVC require a deliberate replacement/migration plan to use `longhorn-monitoring`. Do not assume that a Helm upgrade will rewrite an existing PVC or immutable StatefulSet volumeClaimTemplate. Preserve or explicitly retire existing retained volumes as part of that plan.
+The replacement configuration reduces Prometheus to 4Gi and one replica. This lowers the required replica capacity, but does not guarantee scheduling. Verify the Longhorn volume state and disk scheduling after reinstalling. Do not change the global Longhorn storage thresholds or touch unrelated workload volumes as part of this monitoring-specific adjustment.
 
 ### PROD installation and reconciliation
 
-Run from the repository root with the PROD Kubernetes context selected. First verify the context and apply the dedicated StorageClass:
+Run from the repository root with the PROD Kubernetes context selected. Apply the monitoring-specific StorageClass:
 
 ```bash
 kubectl config current-context
-kubectl get nodes -o wide
 kubectl apply -f config/prod/monitoring/storageclass.yaml
 kubectl get storageclass longhorn longhorn-monitoring
 ```
@@ -170,16 +167,7 @@ helm upgrade --install kube-prometheus-stack \
   --values config/prod/monitoring/values.yaml
 ```
 
-The command intentionally omits `--wait`; inspect Helm status, Kubernetes events, PVCs, Longhorn volumes, and Pod readiness explicitly. Applying the values file does not migrate existing PVCs. Complete the PVC replacement/migration as a separately reviewed operation.
-
-Current recorded workload state after the initial installation:
-- Alertmanager: 2/2 Running.
-- Grafana: 3/3 Running, with two restarts observed during startup.
-- Prometheus: Pending in init due to its faulted Longhorn volume.
-- Operator, kube-state-metrics, and node-exporter: Running/Ready.
-- All three monitoring PVCs were Bound, but Prometheus's Bound PVC did not mean its Longhorn volume was healthy.
-
-All monitoring Services remain ClusterIP. kubeEtcd, kubeControllerManager, and kubeScheduler scraping remain disabled until their local-only endpoints are deliberately exposed and validated. Resource requests and limits remain unset pending review of PROD node allocatable capacity and workload reservations. Prometheus and Alertmanager are each configured as a single replica; this is not an HA monitoring design.
+The command intentionally omits `--wait`; inspect Helm status, Kubernetes events, PVCs, Longhorn volumes, and Pod readiness explicitly. Existing PVCs and Longhorn volumes are not resized or reconfigured by changing Helm values or a StorageClass. A deliberate replacement is required when changing an existing claim's size or storage policy. Preserve unrelated Longhorn volumes.
 
 ## Metrics collection and Kubernetes Metrics API
 
