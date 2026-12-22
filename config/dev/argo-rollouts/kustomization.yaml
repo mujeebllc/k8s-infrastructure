@@ -1,0 +1,14 @@
+# Argo Rollouts controller and CRDs for the DEV cluster.
+# Pin the upstream release and override the mutable image tag in its manifest.
+apiVersion: kustomize.config.k8s.io/v1beta1
+kind: Kustomization
+
+namespace: argo-rollouts
+
+resources:
+  - namespace.yaml
+  - https://raw.githubusercontent.com/argoproj/argo-rollouts/v1.11.0/manifests/install.yaml
+
+images:
+  - name: quay.io/argoproj/argo-rollouts
+    newTag: v1.11.0
