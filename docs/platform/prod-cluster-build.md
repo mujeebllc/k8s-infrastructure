@@ -4,6 +4,10 @@
 
 This guide builds the separate PROD cluster using the same three-VM topology and component sequence validated in DEV, with PROD-specific node addresses and cluster network ranges.
 
+**Current rebuild status (2026-12-17):** this is the third PROD build, executed after the etcd/control-plane incident. The 2026-12-11 deployment record immediately below is retained as historical evidence only. In the rebuilt cluster, all three Kubernetes v1.37.4 nodes are Ready; Calico v3.33.1 and MetalLB v0.16.2 are installed; Longhorn v1.13.0 is installed with all three disks Ready/schedulable; Envoy Gateway v1.10.0 is installed with GatewayClass Accepted and Gateway Programmed at `10.11.119.246`; Vault chart 0.35.0 / Vault 2.2.2 has three initialized, unsealed Raft voters; ESO 2.15.0 is installed and its Vault ClusterSecretStore reports Valid/Ready; Argo CD v3.6.3 is installed and all seven observed Pods are Running/Ready. This is an infrastructure rebuild checkpoint, not final production acceptance. No Longhorn PVC/read-write test or backup/restore test was performed; no ESO synchronization test was performed; Vault/ESO use internal HTTP; Gateway DNS/TLS and Argo CD hardening remain pending.
+
+**Historical cert-manager note:** cert-manager was installed during the preceding PROD rebuild. It was not installed or redeployed as part of this third PROD build (2026-12-16 to 2026-12-17). This is a historical deployment note only; cert-manager is not part of the current PROD installation sequence. All six Argo CD Deployments were Available 1/1, the application-controller StatefulSet was Ready 1/1, and all nine Services were ClusterIP with no external IP; argocd-server exposes ports 80 and 443 internally.
+
 **Status (2026-12-11):** the PROD Kubernetes v1.37.4 control plane and both workers are deployed; all three nodes are Ready. Calico v3.33.1 is installed and healthy with the PROD pool `172.21.0.0/16`. MetalLB v0.16.2 is installed and its controller and speakers are Running. The PROD address range `10.11.119.246-10.11.119.250` is reserved by the operator, and its IPAddressPool/L2Advertisement resources are applied. A temporary LoadBalancer Service successfully received `10.11.119.246`; external client connectivity has not yet been recorded as tested. Each PROD node has a dedicated 30 GiB ext4 filesystem mounted persistently at `/var/lib/longhorn`. Longhorn v1.13.0 is installed with Helm v3.22.2; its components are Running, all three nodes are labeled for default disk creation, and the default StorageClass uses `Retain`. Longhorn node disks are Ready and schedulable, and a 1 GiB dynamic PVC passed write/read plus cross-node Pod rescheduling from `k8s-prod-w2` to `k8s-prod-w1`; the original test data remained readable. The test namespace, PVC, PV, and Longhorn volume were cleaned up. Backup/restore testing remains pending. Envoy Gateway v1.10.0 is now installed in `envoy-gateway-system`; its Deployment is Available (1/1), its Pod is Running (1/1), and the Gateway API/Envoy Gateway CRDs are present. A temporary HTTP-only PROD Gateway baseline is committed under `config/prod/envoy-gateway/` and has been applied successfully. GatewayClass `eg` is Accepted, Gateway `eg` is Programmed, and its Envoy proxy Service received MetalLB address `10.11.119.246`. The Envoy Gateway Deployment and Pod are Available/Running (1/1). From the Windows Wi-Fi client (`192.168.254.191`), `Test-NetConnection 10.11.119.246 -Port 80` returned `TcpTestSucceeded: True` on 2026-12-11. This confirms external TCP reachability to the HTTP listener, not HTTPRoute or application response behavior. No HTTPRoute or application exposure has been configured. DNS and TLS remain pending. The HTTP baseline is for initial parity/testing only and is not an approved production ingress posture. Later stages remain instructions until verified.
 
 The repository is an infrastructure record. It is not an Argo CD application source and must not be registered with Argo CD.
@@ -357,6 +361,25 @@ kubectl get crds | grep argoproj.io
 ```
 
 Keep the API/UI private by default. TLS/access-control hardening, RBAC review, and admin credential rotation remain outstanding. Configure application GitOps sources only when separately approved. No application repository needs to be connected as part of this infrastructure installation.
+
+## Third PROD build execution record (2026-12-16 to 2026-12-17)
+
+The current status above summarizes the third build. Detailed execution notes and outstanding gates are maintained in the [dated PROD rebuild plan](../operations/prod-rebuild-plan-2026-12-16.md), including the distinction between verified component installation and unperformed acceptance tests.
+
+The following are the current rebuilt-cluster observations, not historical 2026-12-11 results:
+
+| Stage | Rebuilt PROD result | Remaining qualification |
+|---|---|---|
+| Node bootstrap and Kubernetes | All three nodes passed repository validation; Kubernetes v1.37.4 and containerd 2.4.2; all nodes Ready | Single control-plane topology; no control-plane HA |
+| Calico | v3.33.1; Tigera components Available; pool `172.21.0.0/16` | Continue monitoring control-plane stability |
+| MetalLB | v0.16.2; controller and three speakers Running; PROD pool applied | No new external client reachability claim recorded for this rebuild |
+| Longhorn | v1.13.0; all three node disks Ready/schedulable; default StorageClass verified | No PVC test by operator choice; backup/restore not verified |
+| Gateway API / Envoy Gateway | v1.10.0; CRDs present; GatewayClass Accepted; Gateway Programmed at `10.11.119.246` | HTTP-only; DNS/TLS, route restrictions, and application routing pending |
+| Vault | Chart 0.35.0 / Vault 2.2.2; three Raft voters, one leader/two followers; all initialized and unsealed | Internal HTTP; TLS, audit, backup, and restore hardening pending |
+| ESO | 2.15.0; CRDs present; ClusterSecretStore `vault-backend` Valid/Ready | No end-to-end synchronization test by operator choice; internal HTTP |
+| Argo CD | v3.6.3; all seven observed Pods Running/Ready (1/1), zero restarts | Deployment/StatefulSet and Service inventory output not yet recorded; no repositories or Applications configured |
+
+Do not infer that a component has passed application-level or data-persistence testing merely because its Pods are Running or its controller reports Available. The explicit no-test decisions for Longhorn PVC testing and ESO synchronization remain in force.
 
 ## 15. Final acceptance checklist
 
