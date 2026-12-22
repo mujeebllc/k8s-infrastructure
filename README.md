@@ -35,6 +35,7 @@ k8s-infrastructure/
 │   └── prod/
 │       ├── argocd/
 │       ├── external-secrets/
+│       ├── monitoring/
 │       ├── cluster.env.example
 │       └── nodes.env.example
 ├── docs/
@@ -105,7 +106,7 @@ The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and 
 - [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
 - [PROD cluster build guide](docs/platform/prod-cluster-build.md): current third-build record, verified platform installation through Argo CD, and outstanding production-acceptance gates.
 - [Argo Rollouts](docs/platform/argo-rollouts.md): v1.11.0 controller installed and verified in DEV; separate PROD installation configuration is committed but not applied.
-- [Monitoring](docs/platform/monitoring.md): DEV kube-prometheus-stack deployment verified; separate PROD configuration prepared but not deployed.
+- [Monitoring](docs/platform/monitoring.md): DEV kube-prometheus-stack deployment verified; PROD deployment recorded with a monitoring-specific Longhorn StorageClass configured for two replicas; Prometheus PVC scheduling recovery remains in progress.
 
 ## Deploy Argo CD in DEV
 

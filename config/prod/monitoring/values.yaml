@@ -1,6 +1,6 @@
 # PROD monitoring configuration for kube-prometheus-stack.
-# Prepared for review only. This file has NOT been applied to the PROD cluster.
-# Uses the existing PROD Longhorn StorageClass and internal-only Services.
+# Uses a dedicated Longhorn StorageClass with two replicas for monitoring PVCs.
+# Services remain internal-only (ClusterIP).
 
 # Keep local-only kubeadm control-plane endpoints disabled until their
 # metrics endpoints are deliberately exposed and validated.
@@ -20,7 +20,7 @@ prometheus:
     storageSpec:
       volumeClaimTemplate:
         spec:
-          storageClassName: longhorn
+          storageClassName: longhorn-monitoring
           accessModes:
             - ReadWriteOnce
           resources:
@@ -35,7 +35,7 @@ alertmanager:
     storage:
       volumeClaimTemplate:
         spec:
-          storageClassName: longhorn
+          storageClassName: longhorn-monitoring
           accessModes:
             - ReadWriteOnce
           resources:
@@ -48,7 +48,7 @@ grafana:
   persistence:
     enabled: true
     type: pvc
-    storageClassName: longhorn
+    storageClassName: longhorn-monitoring
     accessModes:
       - ReadWriteOnce
     size: 1Gi
