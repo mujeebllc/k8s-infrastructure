@@ -16,7 +16,7 @@ This repository is an infrastructure configuration and record. It is not a GitOp
 | Chart version | `KUBE_PROMETHEUS_STACK_CHART_VERSION` in `versions.env` | Same pinned chart version |
 | Values file | `config/dev/monitoring/values.yaml` | `config/prod/monitoring/values.yaml` |
 | Namespace | `monitoring` | `monitoring` |
-| StorageClass | `longhorn` | Prometheus: `longhorn-monitoring` (one replica); Grafana/Alertmanager: `longhorn` (three replicas) |
+| StorageClass | `longhorn` | Grafana only: `longhorn` (three replicas); Prometheus and Alertmanager: no PVC |
 | Service exposure | ClusterIP only | ClusterIP only |
 
 The same chart version is used as a starting baseline in both clusters. Review the chart's Kubernetes compatibility and release notes before future upgrades.
