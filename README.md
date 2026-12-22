@@ -73,7 +73,7 @@ sudo bash scripts/common/04-validate-node.sh
 
 DEV is the reference implementation: infrastructure changes are installed and validated there first. PROD follows the approved DEV architecture and tested procedures, but uses independent cluster resources, addresses, storage, TLS, Vault initialization material, authentication identities, and secret values. DEV success does not by itself constitute production approval.
 
-The PROD VM inventory and selected cluster CIDRs are now recorded in `config/prod/`. PROD Kubernetes and platform services remain **not deployed**. Follow the [PROD cluster build guide](docs/platform/prod-cluster-build.md) for the ordered installation procedure and [DEV-to-PROD infrastructure rollout guide](docs/platform/dev-to-prod-runbook.md) for promotion, separation, and acceptance rules.
+The third PROD build was executed on 2026-12-16 to 2026-12-17 from the repository baseline. All three nodes are Ready, and the platform installation through Argo CD is recorded in the [PROD cluster build guide](docs/platform/prod-cluster-build.md). This is not final production acceptance: Longhorn PVC/read-write and backup/restore tests were not performed, ESO synchronization was not tested, Vault/ESO use internal HTTP, Gateway DNS/TLS and route restrictions remain pending, Argo CD hardening remains pending, and application workloads have not been restored/accepted. The dated [PROD rebuild plan](docs/operations/prod-rebuild-plan-2026-12-16.md) preserves the execution record and remaining gates. The etcd incident's underlying root cause remains undetermined.
 
 ## Confirmed PROD network plan
 
@@ -88,20 +88,21 @@ The PROD VM inventory and selected cluster CIDRs are now recorded in `config/pro
 | Pod CIDR / Calico pool | `172.21.0.0/16` |
 | Service CIDR | `10.112.0.0/12` |
 
-The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and `10.96.0.0/12`). The upstream routed/VPN network overlap review is still required before `kubeadm init`. The PROD MetalLB pool is intentionally not selected; reserve a separate unused range and do not reuse DEV's `10.11.119.8-10.11.119.12` pool.
+The Pod and Service CIDRs are distinct from the DEV ranges (`172.20.0.0/16` and `10.96.0.0/12`). The upstream routed/VPN network overlap review must be confirmed and recorded; the fact that the cluster was built does not prove that all external routed ranges are free of overlap. The PROD MetalLB pool `10.11.119.246-10.11.119.250` is recorded and applied; keep it reserved and do not reuse DEV's `10.11.119.8-10.11.119.12` pool.
 
 ## Infrastructure Guides and DEV status
 
 - [DEV cluster topology](docs/architecture/cluster-topology.md).
 - [DEV cluster recovery record (2026-12-10)](docs/operations/cluster-recovery-2026-12-10.md): post-outage etcd/API server investigation, observed storage latency, recovery checks, and verified cluster health.
-- [PROD etcd/control-plane incident (2026-12-15)](docs/operations/prod-etcd-control-plane-incident-2026-12-15.md): open incident record; etcd WAL sync delay, API server timeouts, investigation already completed, and recovery explicitly not yet confirmed.
+- [PROD etcd/control-plane incident (2026-12-15)](docs/operations/prod-etcd-control-plane-incident-2026-12-15.md): historical incident evidence and investigation; the third PROD build is complete as an operational rebuild, but the original etcd root cause remains undetermined.
 - [MetalLB for DEV](docs/networking/metallb.md): deployed; LoadBalancer address allocation tested.
 - [Longhorn for DEV](docs/storage/longhorn.md): deployed; all three nodes Ready/schedulable; PVC persistence across Pod recreation verified.
 - [Envoy Gateway for DEV](docs/networking/envoy-gateway.md): deployed; Gateway programmed and routing validated.
 - [cert-manager for DEV](docs/security/cert-manager.md): v1.21.3 deployed and healthy; DEV self-signed root CA and CA ClusterIssuer configuration is committed for bootstrap validation. Kubernetes 1.37 compatibility remains a DEV-only evaluation and is not approved for PROD.
 - [Vault and ESO for DEV](docs/security/vault-eso.md): Vault installed with single-node Raft and Longhorn persistence; initialized and unsealed. ESO chart configuration is committed; all three ESO pods and the chart-managed CRDs were verified present on 2026-12-10. Vault KV v2, Vault/ESO ServiceAccount identities, internal Vault endpoints, Vault TokenReview RBAC, and ESO TokenRequest operation have been verified. Vault Kubernetes auth, the least-privilege ESO policy/role, and ClusterSecretStore are configured. The end-to-end Vault-to-ESO smoke test was completed and its temporary resources were subsequently removed. See the guide for configuration and verification details.
 - [Argo CD for DEV](docs/platform/argocd.md): installed from [config/dev/argocd](config/dev/argocd/) using pinned upstream release v3.6.3. All seven Pods were verified Running and Ready on 2026-12-10. The admin password was changed after first login; no Applications or Git repository connections are configured. Argo CD is intended to manage later application deployments, not this infrastructure documentation repository.
-- [PROD cluster build guide](docs/platform/prod-cluster-build.md): confirmed three-node topology, selected Pod/Service CIDRs, and ordered kubeadm, Calico, MetalLB, Longhorn, Gateway, Vault, ESO, and Argo CD installation procedure. PROD stages remain pending until verified live.
+- [PROD cluster build guide](docs/platform/prod-cluster-build.md): current third-build record, verified platform installation through Argo CD, and outstanding production-acceptance gates.
+- [Argo Rollouts](docs/platform/argo-rollouts.md): v1.11.0 controller installed and verified in DEV; separate PROD installation configuration is committed but not applied.
 
 ## Deploy Argo CD in DEV
 
@@ -170,6 +171,7 @@ The containerd installer backs up an existing /etc/containerd/config.toml before
 - CONTAINERD_PACKAGE_VERSION optionally pins the exact containerd.io package version.
 - CALICO_VERSION records the Calico release validated in DEV and used as the PROD baseline.
 - Component chart and release versions are recorded in versions.env.
+- `ARGO_ROLLOUTS_VERSION` pins the Argo Rollouts controller release used by the separate DEV and PROD installation configurations.
 - `CERT_MANAGER_CHART_VERSION` pins the cert-manager Helm chart selected for DEV-only compatibility validation; it is not yet a production-approved version.
 
 ## Not Yet Implemented

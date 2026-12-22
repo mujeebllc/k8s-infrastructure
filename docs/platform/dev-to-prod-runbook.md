@@ -79,12 +79,15 @@ As of 2026-12-10:
 - ClusterSecretStore vault-backend points to http://vault.vault.svc:8200, KV v2 mount secret, Kubernetes auth mount kubernetes, role eso-role.
 - The Vault-to-ESO end-to-end smoke test passed. Its temporary ExternalSecret, generated Secret, and Vault test value were removed afterwards.
 - Argo CD v3.6.3 is installed in namespace argocd; all seven Pods were verified Ready. The initial admin password was changed. No Applications or Git repositories are configured.
+- Argo Rollouts v1.11.0 is installed in namespace argo-rollouts; its controller Pod and five CRDs were verified on 2026-12-22. Application Rollout resources remain in the separate application GitOps repository.
 
 See [Vault and ESO for DEV](../security/vault-eso.md) and [Argo CD for DEV](./argocd.md) for exact DEV settings and commands.
 
-### PROD: network and VM inventory recorded; cluster not deployed
+### PROD: third rebuild deployed; final acceptance incomplete
 
-The three PROD VMs and node addresses are now recorded: `k8s-prod-master` (`10.11.119.5`), `k8s-prod-w1` (`10.11.119.6`), and `k8s-prod-w2` (`10.11.119.7`). The node subnet is `10.11.119.0/24` with gateway `10.11.119.1`. The selected PROD Pod CIDR is `172.21.0.0/16` and Service CIDR is `10.112.0.0/12`. These values are recorded in `config/prod/cluster.env.example` and `config/prod/nodes.env.example`. The upstream LAN/VPN/routed-network overlap review is still required before `kubeadm init`. The PROD MetalLB address pool remains unselected pending an explicit unused-range reservation. No PROD Kubernetes cluster, Vault, ESO, ClusterSecretStore, or Argo CD installation is claimed.
+The third PROD build was executed on 2026-12-16 to 2026-12-17. The three nodes are Ready and the platform services through Argo CD are installed. The confirmed inventory remains `k8s-prod-master` (`10.11.119.5`), `k8s-prod-w1` (`10.11.119.6`), and `k8s-prod-w2` (`10.11.119.7`), with node subnet `10.11.119.0/24`, gateway `10.11.119.1`, Pod CIDR `172.21.0.0/16`, Service CIDR `10.112.0.0/12`, and MetalLB pool `10.11.119.246-10.11.119.250`. The third-build execution record and remaining acceptance gates are maintained in the [PROD cluster build guide](./prod-cluster-build.md) and [dated PROD rebuild plan](../operations/prod-rebuild-plan-2026-12-16.md).
+
+This is not final production acceptance. Longhorn PVC/read-write and backup/restore tests were not performed, ESO synchronization was not tested, Vault/ESO use internal HTTP, Gateway DNS/TLS and route restrictions remain pending, Argo CD hardening remains pending, and application workloads have not been restored/accepted. The original etcd incident root cause remains undetermined.
 
 ## 5. Production prerequisites
 
@@ -219,7 +222,7 @@ Replace placeholders only with values confirmed for the target environment. Neve
 
 ## 9. PROD build procedure
 
-Use [the detailed PROD cluster build guide](prod-cluster-build.md) for the confirmed node inventory and ordered installation commands for kubeadm, Calico, MetalLB, Longhorn, Gateway API/Envoy Gateway, Vault, ESO, and Argo CD. PROD remains marked planned until each stage has been run and verified.
+Use [the detailed PROD cluster build guide](prod-cluster-build.md) for the confirmed node inventory, ordered installation procedure, and third-build execution record for kubeadm, Calico, MetalLB, Longhorn, Gateway API/Envoy Gateway, Vault, ESO, and Argo CD. Do not treat installed components as production-accepted until the remaining data, security, routing, backup/restore, and application acceptance gates are complete.
 
 ## 10. Repository truth policy
 

@@ -11,6 +11,11 @@ injector:
   enabled: false
 
 server:
+  tolerations:
+    - key: node-role.kubernetes.io/control-plane
+      operator: Exists
+      effect: NoSchedule
+
   dataStorage:
     enabled: true
     size: 4Gi
