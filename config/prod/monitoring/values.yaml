@@ -1,6 +1,6 @@
 # PROD monitoring configuration for kube-prometheus-stack.
-# Prometheus uses a dedicated single-replica Longhorn StorageClass.
-# Grafana and Alertmanager retain the default three-replica Longhorn StorageClass.
+# Prometheus and Alertmanager use ephemeral storage (no PVCs).
+# Grafana retains a PVC using the cluster-default Longhorn StorageClass.
 # Services remain internal-only (ClusterIP).
 
 # Keep local-only kubeadm control-plane endpoints disabled until their
@@ -18,30 +18,12 @@ prometheus:
   prometheusSpec:
     replicas: 1
     retention: 3d
-    storageSpec:
-      volumeClaimTemplate:
-        spec:
-          storageClassName: longhorn-monitoring
-          accessModes:
-            - ReadWriteOnce
-          resources:
-            requests:
-              storage: 4Gi
 
 alertmanager:
   service:
     type: ClusterIP
   alertmanagerSpec:
     replicas: 1
-    storage:
-      volumeClaimTemplate:
-        spec:
-          storageClassName: longhorn
-          accessModes:
-            - ReadWriteOnce
-          resources:
-            requests:
-              storage: 1Gi
 
 grafana:
   service:
