@@ -8,7 +8,7 @@ The operator rebuilt PROD using `mujeebllc/k8s-infrastructure` as the canonical 
 
 This incident record is not a recovery report. Do not describe PROD as recovered or healthy until the operator verifies the replacement control plane, workloads, persistent data and required services.
 
-No destructive reset, etcd deletion, disk formatting, Longhorn cleanup, or VM recreation has been performed by this documentation update. Execution requires a reviewed maintenance window and explicit data-retention decisions.
+The third rebuild was executed on 2026-12-16 to 2026-12-17 as recorded in the dated rebuild plan. This incident record does not authorize any additional destructive reset, etcd deletion, disk formatting, Longhorn cleanup, or VM recreation; any further destructive operation requires a separate review of live state and data-retention requirements.
 
 ## Environment
 
