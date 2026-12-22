@@ -171,6 +171,7 @@ The containerd installer backs up an existing /etc/containerd/config.toml before
 - CONTAINERD_PACKAGE_VERSION optionally pins the exact containerd.io package version.
 - CALICO_VERSION records the Calico release validated in DEV and used as the PROD baseline.
 - Component chart and release versions are recorded in versions.env.
+- `ARGO_ROLLOUTS_VERSION` pins the Argo Rollouts controller release used by the separate DEV and PROD installation configurations.
 - `CERT_MANAGER_CHART_VERSION` pins the cert-manager Helm chart selected for DEV-only compatibility validation; it is not yet a production-approved version.
 
 ## Not Yet Implemented
