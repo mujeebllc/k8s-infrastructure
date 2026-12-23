@@ -1,0 +1,5 @@
+# cert-manager PROD Helm values.
+# Chart version is pinned in the repository-root versions.env.
+# Install and manage cert-manager as a separate infrastructure stage.
+crds:
+  enabled: true
