@@ -119,6 +119,28 @@ Expected deployments include:
 
 The installation is not considered fully validated merely because Helm reports success. Certificate issuance and renewal tests are separate acceptance steps.
 
+## DEV Gateway leaf certificate
+
+The DEV Envoy Gateway terminates TLS for the local observability interfaces. The leaf certificate is defined at `config/dev/cert-manager/gateway-certificate.yaml` and is signed by the existing `dev-ca` ClusterIssuer.
+
+It covers these private-network hostnames:
+
+- `grafana.dev.home.arpa`
+- `argocd.dev.home.arpa`
+
+The Certificate creates Secret `dev-observability-tls` in namespace `envoy-gateway-system`, matching the namespace of Gateway `eg`. The generated Secret and private key must remain in-cluster and must never be committed.
+
+After cert-manager and the DEV CA are Ready, apply the leaf certificate:
+
+```bash
+kubectl apply -f config/dev/cert-manager/gateway-certificate.yaml
+kubectl get certificate dev-observability-tls -n envoy-gateway-system
+kubectl describe certificate dev-observability-tls -n envoy-gateway-system
+kubectl get secret dev-observability-tls -n envoy-gateway-system
+```
+
+Proceed with the Gateway HTTPS listener only after the Certificate reports `Ready=True` and the TLS Secret exists. The public root certificate, not the leaf certificate or its private key, is the trust anchor to distribute to Windows and Linux clients. Client-side trust installation is a separate operation.
+
 ## Acceptance criteria
 
 Before cert-manager is considered validated on this Kubernetes version, verify:
