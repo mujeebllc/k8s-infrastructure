@@ -200,9 +200,9 @@ kubectl get certificate prod-root-ca -n cert-manager
 kubectl get secret prod-root-ca -n cert-manager
 ~~~
 
-Expected: both ClusterIssuers and Certificate \`prod-root-ca\` become Ready, and Secret \`prod-root-ca\` exists in namespace \`cert-manager\`. The PROD root private key must remain in the PROD cluster and must never be copied from or to DEV.
+Expected: both ClusterIssuers and Certificate prod-root-ca become Ready, and Secret prod-root-ca exists in namespace cert-manager. The PROD root private key must remain in the PROD cluster and must never be copied from or to DEV.
 
-The PROD Gateway leaf certificate is defined at \`config/prod/cert-manager/gateway-certificate.yaml\`. It covers \`grafana.prod.home.arpa\` and \`argocd.prod.home.arpa\` and creates Secret \`prod-observability-tls\` in \`envoy-gateway-system\`. Apply it only after \`prod-ca\` is Ready and the PROD Gateway namespace exists:
+The PROD Gateway leaf certificate is defined at config/prod/cert-manager/gateway-certificate.yaml. It covers grafana.prod.home.arpa and argocd.prod.home.arpa and creates Secret prod-observability-tls in envoy-gateway-system. Apply it only after prod-ca is Ready and the PROD Gateway namespace exists:
 
 ~~~bash
 kubectl apply -f config/prod/cert-manager/gateway-certificate.yaml
