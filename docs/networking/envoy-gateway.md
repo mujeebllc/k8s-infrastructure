@@ -252,3 +252,38 @@ psql -h 10.11.119.8 -p 5432 -U postgres -d postgres
 ```
 
 This is private-network access only. TLS and client-certificate authentication are not configured in this stage.
+
+## DEV Argo CD HTTPS route
+
+The Argo CD route is tracked at `config/dev/argocd/httproute.yaml`. It is created in
+the `argocd` namespace and attaches to the Gateway HTTPS listener:
+
+| Setting | Value |
+|---|---|
+| HTTPRoute | `argocd/argocd` |
+| Parent Gateway | `envoy-gateway-system/eg` |
+| Listener | `https` |
+| Hostname | `argocd.dev.home.arpa` |
+| Backend Service | `argocd/argocd-server:80` |
+
+Argo CD's server parameter `server.insecure: "true"` is tracked as a Kustomize patch
+in `config/dev/argocd/server-config-patch.yaml`. This is required for the selected
+TLS-termination design: clients use HTTPS to Envoy, and Envoy forwards HTTP to the
+Argo CD Service on port 80. Do not apply the HTTPRoute without applying the Argo CD
+Kustomize configuration containing this patch.
+
+Apply and verify:
+
+~~~bash
+kubectl apply --server-side --force-conflicts -k config/dev/argocd
+kubectl rollout status deployment/argocd-server -n argocd
+kubectl apply -f config/dev/argocd/httproute.yaml
+kubectl get httproute argocd -n argocd -o yaml
+~~~
+
+The route should report `Accepted=True` and `ResolvedRefs=True`. Test from a client
+that resolves `argocd.dev.home.arpa` to `10.11.119.8` and trusts the DEV root CA:
+
+~~~bash
+curl -I https://argocd.dev.home.arpa/
+~~~
