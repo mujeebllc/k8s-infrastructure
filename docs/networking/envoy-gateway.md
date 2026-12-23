@@ -92,6 +92,7 @@ The Gateway API resources are committed at `config/dev/envoy-gateway.yaml`. They
 - A cluster-scoped `GatewayClass` named `eg`, handled by Envoy Gateway.
 - A Gateway named `eg` in `envoy-gateway-system`.
 - An HTTP listener on port 80.
+- An HTTPS listener on port 443 with TLS termination using the cert-manager Secret `dev-observability-tls`.
 - Route attachment from all namespaces, so application teams can create HTTPRoutes in their own namespaces.
 
 Apply the resources:
@@ -118,6 +119,33 @@ kubectl get endpointslices -n envoy-gateway-system
 ```
 
 The proxy Service should be type `LoadBalancer` and receive an address from the MetalLB pool. Do not create a second independent LoadBalancer Service for this Gateway.
+
+## HTTPS listener and certificate
+
+The HTTPS listener terminates TLS at the Gateway using the cert-manager-managed Secret
+`dev-observability-tls` in namespace `envoy-gateway-system`. The Certificate resource
+is tracked at `config/dev/cert-manager/gateway-certificate.yaml` and is issued by the
+`dev-ca` ClusterIssuer.
+
+The certificate covers these private-network hostnames:
+
+- `grafana.dev.home.arpa`
+- `argocd.dev.home.arpa`
+
+Clients on the local network must resolve both names to `10.11.119.8`, either through
+the local DNS service or a hosts-file entry. The DEV root CA certificate must be trusted
+by each client for browsers and command-line clients to validate the Gateway certificate.
+
+Apply the Gateway configuration after the certificate Secret exists:
+
+```bash
+kubectl apply -f config/dev/envoy-gateway.yaml
+kubectl get gateway eg -n envoy-gateway-system
+kubectl get svc -n envoy-gateway-system
+```
+
+The Gateway should report `Programmed=True`, and the Envoy Proxy LoadBalancer Service
+should expose port 443 in addition to the existing HTTP and PostgreSQL TCP ports.
 
 ## HTTP routing validation
 
@@ -156,14 +184,14 @@ Both internal and external HTTP requests returned the NGINX welcome page success
 
 - The DEV MetalLB pool `10.11.119.8-10.11.119.12` was selected based on an ICMP scan; this does not prove that the addresses are unallocated. Formal reservation/exclusion from DHCP is still pending with the network team.
 - MetalLB Layer 2 mode is intended for clients on the same Layer 2 segment. Access from other subnets requires suitable network routing.
-- HTTP is used for the initial routing test. TLS termination will be configured in a later stage after cert-manager is deployed.
+- HTTP port 80 remains configured. HTTPS is enabled on port 443 for the local observability hostnames; application HTTPRoutes and HTTP-to-HTTPS redirection are configured separately.
 - Keep the Envoy Gateway chart version pinned in `versions.env`; do not use the moving `latest` chart.
 - Production deployment is out of scope for this DEV stage.
 - The temporary NGINX workload in `envoy-test` was only a validation backend and has been removed. No application HTTPRoute is currently attached.
 
 ## DEV deployment status
 
-**Deployed and end-to-end HTTP validated on 2026-12-10.** Envoy Gateway 1.10.0 is installed, GatewayClass and Gateway are accepted, the Gateway is programmed, and its Envoy Proxy data plane is healthy. MetalLB assigned `10.11.119.8`. An NGINX test backend was reached successfully through the HTTPRoute from both an internal client and an external Windows PowerShell client. The temporary `envoy-test` namespace was then deleted. The Gateway and Envoy data plane remain deployed; no application HTTPRoute is currently attached. TLS termination and production application routes are not yet configured.
+**Deployed and end-to-end HTTP validated on 2026-12-10.** Envoy Gateway 1.10.0 is installed, GatewayClass and Gateway are accepted, the Gateway is programmed, and its Envoy Proxy data plane is healthy. MetalLB assigned `10.11.119.8`. An NGINX test backend was reached successfully through the HTTPRoute from both an internal client and an external Windows PowerShell client. The temporary `envoy-test` namespace was then deleted. The Gateway and Envoy data plane remain deployed; no application HTTPRoute is currently attached. TLS termination is configured using the DEV CA. Application HTTPRoutes and production application routes are not yet configured.
 
 
 ## PostgreSQL TCP access
