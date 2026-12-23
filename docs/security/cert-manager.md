@@ -158,58 +158,57 @@ Record actual command output and dates here after testing. Do not mark these cri
 
 Run from the repository root on a machine with Helm 3 and a kubeconfig for PROD. Confirm the target before making changes:
 
-```bash
+\`\`\`bash
 kubectl config current-context
 kubectl get nodes -o wide
-```
+\`\`\`
 
 Load and verify the PROD-specific chart pin:
 
-```bash
+\`\`\`bash
 source versions.env
-printf 'PROD cert-manager chart: %s\
-' \"$PROD_CERT_MANAGER_CHART_VERSION\"
-```
+printf 'PROD cert-manager chart: %s\n' "$PROD_CERT_MANAGER_CHART_VERSION"
+\`\`\`
 
 Install the pinned chart with the PROD values:
 
-```bash
+\`\`\`bash
 helm upgrade --install cert-manager \\
   oci://quay.io/jetstack/charts/cert-manager \\
-  --version \"$PROD_CERT_MANAGER_CHART_VERSION\" \\
+  --version "$PROD_CERT_MANAGER_CHART_VERSION" \\
   --namespace cert-manager \\
   --create-namespace \\
   --values config/prod/cert-manager/values.yaml \\
   --wait \\
   --timeout 5m
-```
+\`\`\`
 
 Wait for all deployments and verify the chart version:
 
-```bash
+\`\`\`bash
 kubectl wait -n cert-manager --for=condition=Available deployment --all --timeout=5m
 helm list -n cert-manager
 kubectl get deployments,pods -n cert-manager -o wide
-```
+\`\`\`
 
 Only after the deployments are Available, bootstrap the independent PROD CA:
 
-```bash
+\`\`\`bash
 kubectl apply -f config/prod/cert-manager/issuers.yaml
 kubectl get clusterissuer selfsigned-bootstrap prod-ca
 kubectl get certificate prod-root-ca -n cert-manager
 kubectl get secret prod-root-ca -n cert-manager
-```
+\`\`\`
 
-Expected: both ClusterIssuers and `Certificate/prod-root-ca` become Ready, and Secret `prod-root-ca` exists in namespace `cert-manager`. The PROD root private key must remain in the PROD cluster and must never be copied from or to DEV.
+Expected: both ClusterIssuers and \`Certificate/prod-root-ca\` become Ready, and Secret \`prod-root-ca\` exists in namespace \`cert-manager\`. The PROD root private key must remain in the PROD cluster and must never be copied from or to DEV.
 
-The PROD Gateway leaf certificate is defined at `config/prod/cert-manager/gateway-certificate.yaml`. It covers `grafana.prod.home.arpa` and `argocd.prod.home.arpa` and creates Secret `prod-observability-tls` in `envoy-gateway-system`. Apply it only after `prod-ca` is Ready and the PROD Gateway namespace exists:
+The PROD Gateway leaf certificate is defined at \`config/prod/cert-manager/gateway-certificate.yaml\`. It covers \`grafana.prod.home.arpa\` and \`argocd.prod.home.arpa\` and creates Secret \`prod-observability-tls\` in \`envoy-gateway-system\`. Apply it only after \`prod-ca\` is Ready and the PROD Gateway namespace exists:
 
-```bash
+\`\`\`bash
 kubectl apply -f config/prod/cert-manager/gateway-certificate.yaml
 kubectl get certificate prod-observability-tls -n envoy-gateway-system
 kubectl get secret prod-observability-tls -n envoy-gateway-system
-```
+\`\`\`
 
 The PROD Gateway HTTPS listener will reference this Secret in a subsequent Gateway configuration change. Do not add the HTTPS listener until the certificate is Ready and the Secret exists.
 
