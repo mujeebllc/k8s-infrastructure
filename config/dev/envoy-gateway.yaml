@@ -19,6 +19,17 @@ spec:
       allowedRoutes:
         namespaces:
           from: All
+    - name: https
+      protocol: HTTPS
+      port: 443
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: dev-observability-tls
+      allowedRoutes:
+        namespaces:
+          from: All
     - name: postgres-tcp
       protocol: TCP
       port: 5432
