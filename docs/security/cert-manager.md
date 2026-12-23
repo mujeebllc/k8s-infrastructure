@@ -2,7 +2,7 @@
 
 ## Purpose
 
-cert-manager manages Kubernetes TLS certificates and their lifecycle. The initial use in this infrastructure is to provide certificates for TLS termination at the DEV Envoy Gateway.
+cert-manager manages Kubernetes TLS certificates and their lifecycle. DEV and PROD each use it for TLS termination at their respective Envoy Gateways.
 
 DEV and PROD use separate cert-manager installations, CA keys, ClusterIssuers, and leaf certificates. The chart versions are pinned independently so the existing DEV installation is not changed by the PROD rollout.
 
@@ -14,16 +14,15 @@ The upstream compatibility table lists cert-manager 1.22 as tested with Kubernet
 
 Therefore:
 
-- Install only in DEV during this evaluation.
-- Treat successful installation as preliminary evidence, not production approval.
-- Validate certificate issuance, TLS Secret creation, Envoy Gateway TLS termination, and renewal before considering promotion.
-- Do not install in PROD until DEV validation is complete and the compatibility risk is explicitly accepted.
+- PROD uses cert-manager 1.22.0, which is tested with Kubernetes 1.37.
+- DEV remains on its existing 1.21.3 installation; do not upgrade DEV as part of the PROD rollout.
+- Validate certificate issuance, TLS Secret creation, Envoy Gateway TLS termination, and renewal independently in each cluster.
 
 ## Configuration
 
-- Helm values: `config/dev/cert-manager/values.yaml`.
-- Issuer and root CA resources: `config/dev/cert-manager/issuers.yaml`.
-- Chart version: `CERT_MANAGER_CHART_VERSION` in the repository-root `versions.env`.
+- DEV configuration: `config/dev/cert-manager/` and `CERT_MANAGER_CHART_VERSION` in `versions.env`.
+- PROD configuration: `config/prod/cert-manager/` and `PROD_CERT_MANAGER_CHART_VERSION` in `versions.env`.
+- Each cluster has its own root CA Secret and issuer identity. Never copy CA private keys between clusters.
 
 The chart manages its CRDs through Helm with `crds.enabled: true`. Do not separately apply cert-manager CRD manifests.
 
