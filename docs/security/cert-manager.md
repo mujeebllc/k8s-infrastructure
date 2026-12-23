@@ -1,16 +1,16 @@
-# cert-manager (DEV)
+# cert-manager (DEV and PROD)
 
 ## Purpose
 
 cert-manager manages Kubernetes TLS certificates and their lifecycle. The initial use in this infrastructure is to provide certificates for TLS termination at the DEV Envoy Gateway.
 
-This is a DEV-only compatibility evaluation. It is not yet approved for PROD.
+DEV and PROD use separate cert-manager installations, CA keys, ClusterIssuers, and leaf certificates. The chart versions are pinned independently so the existing DEV installation is not changed by the PROD rollout.
 
 ## Compatibility decision
 
-The DEV cluster runs Kubernetes v1.37.4. The selected cert-manager chart is pinned in `versions.env` as `CERT_MANAGER_CHART_VERSION`.
+The DEV cluster runs Kubernetes v1.37.4. DEV uses `CERT_MANAGER_CHART_VERSION` in `versions.env`. PROD uses `PROD_CERT_MANAGER_CHART_VERSION`.
 
-The upstream cert-manager compatibility table does not currently list Kubernetes 1.37 as a supported and tested version for the selected release. An individual lab report describes a successful cert-manager v1.21.3 installation on Kubernetes 1.37.2, but that is not an upstream compatibility guarantee.
+The upstream compatibility table lists cert-manager 1.22 as tested with Kubernetes 1.37. The PROD chart is pinned to 1.22.0. DEV remains on its existing 1.21.3 pin until a separate DEV upgrade is planned.
 
 Therefore:
 
@@ -155,10 +155,10 @@ Before cert-manager is considered validated on this Kubernetes version, verify:
 
 Record actual command output and dates here after testing. Do not mark these criteria complete before observing the results.
 
-## Scope boundaries
+## Install cert-manager in PROD\n\nRun from the repository root on a machine with Helm 3 and a kubeconfig for PROD. Confirm the target before making changes:\n\n```bash\nkubectl config current-context\nkubectl get nodes -o wide\n```\n\nLoad and verify the PROD-specific chart pin:\n\n```bash\nsource versions.env\nprintf 'PROD cert-manager chart: %s\\n' \"$PROD_CERT_MANAGER_CHART_VERSION\"\n```\n\nInstall the pinned chart with the PROD values:\n\n```bash\nhelm upgrade --install cert-manager \\\n  oci://quay.io/jetstack/charts/cert-manager \\\n  --version \"$PROD_CERT_MANAGER_CHART_VERSION\" \\\n  --namespace cert-manager \\\n  --create-namespace \\\n  --values config/prod/cert-manager/values.yaml \\\n  --wait \\\n  --timeout 5m\n```\n\nWait for all deployments and verify the chart version:\n\n```bash\nkubectl wait -n cert-manager --for=condition=Available deployment --all --timeout=5m\nhelm list -n cert-manager\nkubectl get deployments,pods -n cert-manager -o wide\n```\n\nOnly after the deployments are Available, bootstrap the independent PROD CA:\n\n```bash\nkubectl apply -f config/prod/cert-manager/issuers.yaml\nkubectl get clusterissuer selfsigned-bootstrap prod-ca\nkubectl get certificate prod-root-ca -n cert-manager\nkubectl get secret prod-root-ca -n cert-manager\n```\n\nExpected: both ClusterIssuers and `Certificate/prod-root-ca` become Ready, and Secret `prod-root-ca` exists in namespace `cert-manager`. The PROD root private key must remain in the PROD cluster and must never be copied from or to DEV.\n\nThe PROD Gateway leaf certificate is defined at `config/prod/cert-manager/gateway-certificate.yaml`. It covers `grafana.prod.home.arpa` and `argocd.prod.home.arpa` and creates Secret `prod-observability-tls` in `envoy-gateway-system`. Apply it only after `prod-ca` is Ready and the PROD Gateway namespace exists:\n\n```bash\nkubectl apply -f config/prod/cert-manager/gateway-certificate.yaml\nkubectl get certificate prod-observability-tls -n envoy-gateway-system\nkubectl get secret prod-observability-tls -n envoy-gateway-system\n```\n\nThe PROD Gateway HTTPS listener will reference this Secret in a subsequent Gateway configuration change. Do not add the HTTPS listener until the certificate is Ready and the Secret exists.\n\n## Scope boundaries
 
 - This stage does not change the existing Envoy Gateway HTTP listener.
 - This stage does not configure Vault TLS or change the current Vault/ESO transport decision.
 - No ACME account, DNS credentials, or private keys are committed.
-- No cert-manager resources are deployed to PROD by this configuration.
+- DEV and PROD cert-manager resources are separate; each cluster uses its own CA Secret and leaf certificate.
 - This repository remains an infrastructure configuration and operations record, not an Argo CD application source.
