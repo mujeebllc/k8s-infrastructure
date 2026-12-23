@@ -1,0 +1,16 @@
+# Leaf certificate used by the DEV Envoy Gateway for local observability access.
+# The TLS Secret is created in the Gateway namespace; do not commit generated Secrets.
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: dev-observability-tls
+  namespace: envoy-gateway-system
+spec:
+  secretName: dev-observability-tls
+  issuerRef:
+    name: dev-ca
+    kind: ClusterIssuer
+    group: cert-manager.io
+  dnsNames:
+    - grafana.dev.home.arpa
+    - argocd.dev.home.arpa
