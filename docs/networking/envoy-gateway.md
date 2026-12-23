@@ -147,6 +147,39 @@ kubectl get svc -n envoy-gateway-system
 The Gateway should report `Programmed=True`, and the Envoy Proxy LoadBalancer Service
 should expose port 443 in addition to the existing HTTP and PostgreSQL TCP ports.
 
+## DEV Grafana HTTPS route
+
+The Grafana application route is tracked at
+`config/dev/observability/grafana-httproute.yaml`. It is created in the
+`monitoring` namespace and attaches to the Gateway's HTTPS listener:
+
+| Setting | Value |
+|---|---|
+| HTTPRoute | `monitoring/grafana` |
+| Parent Gateway | `envoy-gateway-system/eg` |
+| Listener | `https` |
+| Hostname | `grafana.dev.home.arpa` |
+| Backend Service | `monitoring/kube-prometheus-stack-grafana:80` |
+
+Apply and verify:
+
+```bash
+kubectl apply -f config/dev/observability/grafana-httproute.yaml
+kubectl get httproute grafana -n monitoring -o yaml
+kubectl describe httproute grafana -n monitoring
+```
+
+The route should report `Accepted=True` and `ResolvedRefs=True`. The HTTPS
+listener should show one attached route. Test from a client that resolves
+`grafana.dev.home.arpa` to `10.11.119.8` and trusts the DEV root CA:
+
+```bash
+curl -I https://grafana.dev.home.arpa/
+```
+
+This route configures HTTPS access only. HTTP-to-HTTPS redirection is not
+configured here.
+
 ## HTTP routing validation
 
 For validation, a temporary NGINX application was deployed in namespace `envoy-test`, with a ClusterIP Service named `nginx` and an `HTTPRoute` named `nginx`. The route referenced Gateway `eg` in namespace `envoy-gateway-system` and forwarded requests to Service `nginx` on port 80. After successful internal and external tests, the entire `envoy-test` namespace was deleted. The NGINX backend and test HTTPRoute are no longer present.
