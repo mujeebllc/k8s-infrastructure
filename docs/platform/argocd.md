@@ -116,6 +116,8 @@ the HTTPRoute:
 
 ~~~bash
 kubectl apply --server-side --force-conflicts -k config/dev/argocd
+kubectl rollout restart deployment/argocd-server -n argocd
+kubectl rollout status deployment/argocd-server -n argocd
 kubectl apply -f config/dev/argocd/httproute.yaml
 ~~~
 
