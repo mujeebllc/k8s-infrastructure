@@ -3,3 +3,8 @@
 # Install and manage cert-manager as a separate infrastructure stage.
 crds:
   enabled: true
+
+# Enable automatic Certificate creation from annotated Gateway resources.
+config:
+  gatewayAPI:
+    enabled: true
