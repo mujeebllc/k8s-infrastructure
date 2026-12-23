@@ -95,3 +95,38 @@ kubectl get crds | grep argoproj.io
 kubectl get --raw='/readyz'
 ~~~
 
+## DEV Gateway access
+
+Argo CD is exposed on the DEV local network through the Envoy Gateway HTTPS listener.
+The tracked configuration in `config/dev/argocd/` includes a Kustomize patch setting
+`server.insecure: "true"`. This makes the Argo CD server speak HTTP behind Envoy;
+client-facing TLS is terminated by Envoy using the shared DEV certificate.
+
+| Setting | Value |
+|---|---|
+| URL | `https://argocd.dev.home.arpa` |
+| Gateway | `envoy-gateway-system/eg` |
+| Listener | `https` (443) |
+| HTTPRoute | `argocd/argocd` |
+| Backend Service | `argocd/argocd-server:80` |
+| TLS termination | Envoy Gateway; cert-manager Secret `dev-observability-tls` |
+
+Apply the Argo CD Kustomize configuration to update the server parameter, then apply
+the HTTPRoute:
+
+~~~bash
+kubectl apply --server-side --force-conflicts -k config/dev/argocd
+kubectl apply -f config/dev/argocd/httproute.yaml
+~~~
+
+The Argo CD server Deployment must roll out with the updated parameter. Verify the
+Deployment and route conditions before testing the URL:
+
+~~~bash
+kubectl rollout status deployment/argocd-server -n argocd
+kubectl get configmap argocd-cmd-params-cm -n argocd -o yaml
+kubectl get httproute argocd -n argocd -o yaml
+~~~
+
+The route should report `Accepted=True` and `ResolvedRefs=True`. Client machines must
+resolve `argocd.dev.home.arpa` to `10.11.119.8` and trust the DEV root CA certificate.
